@@ -135,9 +135,14 @@ npm run build && npm run lint
 - **ตัดงบที่ parent category** → `category.parent_id or category.id` เสมอ เพื่อให้ sub-category รวมยอดขึ้นแม่
 - **เลือกรายการที่จะบันทึก** → ใช้ `select_billable_items(transactions, grand_total)`
   ([model/db/billable.py](model/db/billable.py)) **ที่เดียวเท่านั้น** ห้ามเขียนเงื่อนไข
-  `is_actual_item` / `priority` เองซ้ำที่อื่น ตอนนี้ `save_transaction()`,
-  `create_dynamic_flex_receipt()` (ทั้งยอดรวมและรายการ) และ `summarize_extraction()` เรียกตัวนี้ร่วมกัน
+  `is_actual_item` / `priority` / ส่วนลด เองซ้ำที่อื่น ตัวจริงคือ `resolve_billable()` (คืน `items` ราคาเต็ม,
+  `discounts`, `billable` หลังกระจายส่วนลด, `total_matched`) และ `select_billable_items` ห่อตัวนี้
+  ตอนนี้ `save_transaction()`, `create_dynamic_flex_receipt()` (ทั้งยอดรวมและรายการ),
+  `build_temp_edit_view()` และ `summarize_extraction()` เรียกร่วมกัน
   ถ้าแยกกันเขียนเมื่อไหร่ บิลที่ผู้ใช้เห็นกับยอดที่ตัดจากงบจะเพี้ยนทันที
+  - ส่วนลด = `type: "discount"` ยอดเป็นเลขบวก ถูกกระจายลงรายการตามสัดส่วน (ไม่มีแถวติดลบใน `Transactions`)
+    หน้า edit-temp รับ/ส่งส่วนลดใน key `discounts` แยกจาก `items` เสมอ — ห้ามปนใน `items`
+    เพราะ LIFF เวอร์ชันเก่าจะส่งกลับมาเป็นรายจ่ายแล้วตัดงบเพิ่ม
   - เชื่อ flag `priority` จาก LLM ตรงๆ ไม่ได้ ใบเสร็จไทยมีทั้งแบบ **แยก VAT** (ต้องบวกเพิ่ม) และ
     **รวม VAT แล้ว** (บรรทัด VAT เป็นข้อมูลเฉยๆ) แต่ LLM ติด `priority=true` ให้เหมือนกันทั้งคู่
     จึงต้องเทียบผลรวมกับ `grand_total` เพื่อตัดสินว่าจะบวกหรือไม่ (วัดแล้ว `grand_total` แม่น 100%)

@@ -231,6 +231,83 @@ def _():
     return f"ผ่าน {len(cases)} รูปแบบ"
 
 
+# ใบจริง 7-Eleven (VAT Included): สินค้า 113 − ส่วนลดเอ๊ะ 11 = ยอดสุทธิ 102
+_SEVEN_ELEVEN_ITEMS = [
+    {"item": "เลย์ร็อคฯ", "amount": 44.0, "is_actual_item": True, "priority": False},
+    {"item": "ทิวลี่คอมโบ", "amount": 15.0, "is_actual_item": True, "priority": False},
+    {"item": "ทิวลี่คลาสสิค", "amount": 20.0, "is_actual_item": True, "priority": False},
+    {"item": "สิงห์เรดเลมอน", "amount": 17.0, "is_actual_item": True, "priority": False},
+    {"item": "สิงห์เลมอนโซดา", "amount": 17.0, "is_actual_item": True, "priority": False},
+]
+
+
+@check("select_billable_items หักส่วนลดและกระจายตามสัดส่วนถูกทุกรูปแบบ")
+def _():
+    from model.db import resolve_billable, select_billable_items
+
+    discount = {"item": "ส่วนลดเอ๊ะ", "amount": 11.0, "type": "discount",
+                "is_actual_item": False, "priority": False}
+    zero = {"item": "M-Stamp", "amount": 0.0, "is_actual_item": True, "priority": False}
+    summary = {"item": "บิลนี้ประหยัด", "amount": 11.0, "type": "discount"}
+
+    cases = [
+        # (ชื่อ, grand_total, รายการ, ยอดที่ควรบันทึก, ผลตรวจที่ควรได้)
+        ("ใบ 7-Eleven มีส่วนลด", 102.0, _SEVEN_ELEVEN_ITEMS + [discount], 102.0, True),
+        ("บรรทัด 0.00 ถูกตัดทิ้ง", 102.0, _SEVEN_ELEVEN_ITEMS + [zero, discount], 102.0, True),
+        ("บรรทัด 'ประหยัด' ซ้ำไม่ถูกหักสองรอบ", 102.0,
+         _SEVEN_ELEVEN_ITEMS + [discount, summary], 102.0, True),
+        ("ส่วนลดเป็นยอดติดลบ", 102.0,
+         _SEVEN_ELEVEN_ITEMS + [{"item": "ส่วนลด", "amount": -11.0}], 102.0, True),
+        # ส่วนลดถูกติดป้ายเป็น VAT (บั๊กเดิมจากใบจริง) ต้องไม่บันทึกเงียบๆ
+        ("ส่วนลดถูกติดป้ายเป็น VAT", 102.0,
+         _SEVEN_ELEVEN_ITEMS + [{"item": "VAT", "amount": 11.0, "is_actual_item": False,
+                                 "priority": True}], 124.0, False),
+        ("แยก VAT + ส่วนลด", 97.0,
+         [{"amount": 100.0}, {"amount": 7.0, "priority": True},
+          {"amount": 10.0, "type": "discount"}], 97.0, True),
+        ("รวม VAT + ส่วนลด", 90.0,
+         [{"amount": 100.0}, {"amount": 6.54, "priority": True},
+          {"amount": 10.0, "type": "discount"}], 90.0, True),
+        ("ส่วนลดเกินยอดสินค้า", 0.0,
+         [{"amount": 50.0}, {"amount": 60.0, "type": "discount"}], 50.0, False),
+        ("ไม่มี grand_total ยังหักส่วนลด (เส้นทางแก้ไข)", None,
+         [{"amount": 100.0}, {"amount": 20.0, "type": "discount"}], 80.0, None),
+        ("ไม่มี grand_total และส่วนลดเกินยอด", None,
+         [{"amount": 10.0}, {"amount": 20.0, "type": "discount"}], 10.0, False),
+    ]
+    for name, grand_total, items, expected_total, expected_matched in cases:
+        picked, matched = select_billable_items(items, grand_total)
+        total = round(sum(item["amount"] for item in picked), 2)
+        assert abs(total - expected_total) < 0.005, f"{name}: ยอด {total} ควรเป็น {expected_total}"
+        assert matched is expected_matched, f"{name}: ผลตรวจ {matched} ควรเป็น {expected_matched}"
+        assert all(item["amount"] > 0 for item in picked), f"{name}: มีแถวยอด <= 0 {picked}"
+
+    # ปัดเศษ: 10 บาทกระจายลง 3 รายการเท่ากัน ต้องรวมได้ 20.00 พอดี และเศษไปที่รายการแพงสุด
+    picked, _ = select_billable_items(
+        [{"amount": 10.0}, {"amount": 10.0}, {"amount": 10.0}, {"amount": 10.0, "type": "discount"}]
+    )
+    amounts = [item["amount"] for item in picked]
+    assert round(sum(amounts), 2) == 20.0, f"ปัดเศษ: ได้ {amounts}"
+    assert sorted(amounts) == [6.66, 6.67, 6.67] or sorted(amounts) == [6.66, 6.66, 6.68], amounts
+
+    # กระจายตามสัดส่วนข้ามหมวด: 100 + 300 ลด 40 → 90 + 270
+    picked, _ = select_billable_items(
+        [{"amount": 100.0, "category": "A"}, {"amount": 300.0, "category": "B"},
+         {"amount": 40.0, "type": "discount"}], 360.0
+    )
+    assert [i["amount"] for i in picked] == [90.0, 270.0], picked
+
+    # ห้ามแก้ dict ต้นฉบับ (raw_data ใน TempTransactions ต้องคงราคาเต็มไว้)
+    items = [dict(i) for i in _SEVEN_ELEVEN_ITEMS] + [dict(discount)]
+    resolve_billable(items, 102.0)
+    assert items[0]["amount"] == 44.0, "resolve_billable แก้ราคาต้นฉบับ"
+
+    resolved = resolve_billable(_SEVEN_ELEVEN_ITEMS + [discount, summary], 102.0)
+    assert len(resolved["discounts"]) == 1, resolved["discounts"]
+    assert round(sum(i["amount"] for i in resolved["items"]), 2) == 113.0, resolved["items"]
+    return f"ผ่าน {len(cases)} รูปแบบ + ปัดเศษ + กระจายข้ามหมวด + ไม่แก้ต้นฉบับ"
+
+
 @check("บิลที่ผู้ใช้เห็นตรงกับยอดที่จะถูกบันทึก")
 def _():
     from helper.utils import LineUtils
@@ -259,6 +336,16 @@ def _():
                  "is_actual_item": False, "priority": True},
             ],
         },
+        "ใบ 7-Eleven มีส่วนลด": {
+            "grand_total": 102.0,
+            "transactions": [
+                {**item, "category": "อาหารและเครื่องดื่ม"} for item in _SEVEN_ELEVEN_ITEMS
+            ] + [
+                {"item": "ส่วนลดเอ๊ะ", "amount": 11.0, "type": "discount",
+                 "is_actual_item": False, "priority": False},
+                {"item": "บิลนี้ประหยัด", "amount": 11.0, "type": "discount"},
+            ],
+        },
     }
 
     details = []
@@ -269,7 +356,10 @@ def _():
         def walk(node):
             if isinstance(node, dict):
                 text = node.get("text")
-                if node.get("type") == "text" and isinstance(text, str) and text.startswith("฿"):
+                # แถวส่วนลดแสดงเป็น "-฿11.00" นับเป็นยอดติดลบ
+                if node.get("type") == "text" and isinstance(text, str) and (
+                    text.startswith("฿") or text.startswith("-฿")
+                ):
                     amounts.append(float(text.replace("฿", "").replace(",", "").strip()))
                 for value in node.values():
                     walk(value)
@@ -288,6 +378,41 @@ def _():
         details.append(f"{name} ฿{saved:,.2f}")
 
     return " / ".join(details)
+
+
+@check("Flex ยอดไม่ลงตัว: หัวบิลไม่ถูกบีบให้เท่าใบเสร็จ + เตือน + ปุ่มแก้ไขขึ้นก่อน")
+def _():
+    import json
+
+    from helper.utils import LineUtils
+
+    data = {
+        "grand_total": 102.0,
+        "transactions": _SEVEN_ELEVEN_ITEMS + [
+            {"item": "ภาษีมูลค่าเพิ่ม (VAT)", "amount": 11.0, "is_actual_item": False,
+             "priority": True},
+        ],
+    }
+    flex = LineUtils.create_dynamic_flex_receipt(data, temp_id="verify")
+    header = flex["header"]["contents"][1]["text"]
+    assert header == "฿ 124.00", f"หัวบิล {header} ต้องเป็นยอดที่จะตัดงบจริง ไม่ใช่ 102"
+    assert "⚠️ ยอดไม่ตรงกับใบเสร็จ" in json.dumps(flex, ensure_ascii=False), "ไม่มีข้อความเตือน"
+    first = flex["footer"]["contents"][0]
+    assert first["action"]["label"] == "✏️ แก้ไขรายการ" and first["style"] == "primary", first
+
+    # ยอดลงตัว: ปุ่มยืนยันยังอยู่บนสุดเหมือนเดิม และไม่มีคำเตือน
+    ok = LineUtils.create_dynamic_flex_receipt(
+        {"grand_total": 113.0, "transactions": _SEVEN_ELEVEN_ITEMS}, temp_id="verify"
+    )
+    assert ok["footer"]["contents"][0]["action"]["label"] == "✅ ยืนยันบันทึกรายการ"
+    assert "⚠️" not in json.dumps(ok, ensure_ascii=False)
+
+    # ไม่มี key grand_total (ข้อความสั้น) ต้องไม่ถูกนับว่าไม่ลงตัว
+    text_only = LineUtils.create_dynamic_flex_receipt(
+        {"transactions": [{"item": "ค่าข้าว", "amount": 60}]}, temp_id="verify"
+    )
+    assert "⚠️" not in json.dumps(text_only, ensure_ascii=False), "ข้อความสั้นถูกเตือนผิด"
+    return "หัวบิล ฿124 + เตือน + ปุ่มแก้ไขก่อน / ลงตัวและข้อความสั้นไม่เตือน"
 
 
 # ------------------------------------------------ ด่านบังคับยืนยันก่อนบันทึก
@@ -994,6 +1119,55 @@ def _():
     return "อาหาร 0→150 (100 + กาแฟ 50), เดินทาง 321→0, ไม่นับรายรับ/เดือนอื่น"
 
 
+@check("ยืนยันบิลที่มีส่วนลด: ตัดงบหลังหักส่วนลด และ undo คืนงบครบ")
+def _():
+    from sqlmodel import select
+
+    from helper.webhook_helper import confirme_data_from_edit
+    from model.db import DBManagerTransactions, build_temp_edit_view
+    from model.models import TempTransactions, Transactions, UserBudget
+
+    raw = {
+        "grand_total": 102.0,
+        "transactions": [{**i, "category": "อาหาร"} for i in _SEVEN_ELEVEN_ITEMS] + [
+            {"item": "ส่วนลดเอ๊ะ", "amount": 11.0, "type": "discount"},
+        ],
+    }
+
+    def spent_of(s, food_id):
+        s.expire_all()
+        # current_spent เป็น float สะสม (พฤติกรรมเดิม แสดงผลด้วย :,.2f) จึงเทียบหลังปัด 2 ตำแหน่ง
+        budget = s.exec(select(UserBudget).where(UserBudget.category_id == food_id)).first()
+        return round(budget.current_spent, 2)
+
+    with _sqlite_session() as s:
+        _now, food_id, _travel_id = _seed_budget_world(s)
+        # กดยืนยันจาก Flex
+        temp = TempTransactions(user_id="U_A", raw_data=raw)
+        s.add(temp)
+        s.commit()
+        result = DBManagerTransactions.confirm_and_save_transaction(s, temp_id=temp.id)
+        assert round(result["total"], 2) == 102.0 and result["total_matched"] is True, result
+        assert spent_of(s, food_id) == 102.0, f"งบอาหารต้องเป็น 102 ได้ {spent_of(s, food_id)}"
+        rows = s.exec(select(Transactions).where(Transactions.undo_token == result["undo_token"])).all()
+        assert len(rows) == 5 and all(r.amount > 0 for r in rows), [r.amount for r in rows]
+        assert DBManagerTransactions.undo_transaction(s, "U_A", result["undo_token"])
+        assert spent_of(s, food_id) == 0.0, f"undo แล้วต้องคืนเป็น 0 ได้ {spent_of(s, food_id)}"
+
+        # บันทึกผ่านหน้าแก้ไข (ส่ง discounts กลับมา)
+        temp2 = TempTransactions(user_id="U_A", raw_data=raw)
+        s.add(temp2)
+        s.commit()
+        view = build_temp_edit_view(temp2.raw_data)
+        with patch("helper.webhook_helper.LineUtils.send_push_notification"):
+            saved = confirme_data_from_edit(
+                s, temp2.id, "U_A", view["items"], _FakeLogger(), discounts=view["discounts"]
+            )
+        assert saved is True, saved
+        assert spent_of(s, food_id) == 102.0, f"หน้าแก้ไข: งบอาหารต้องเป็น 102 ได้ {spent_of(s, food_id)}"
+    return "Flex ฿102 → undo ฿0 / หน้าแก้ไข ฿102"
+
+
 @check("หน้า overview อ่านอย่างเดียว ไม่เขียนทับ current_spent")
 def _():
     from sqlmodel import select
@@ -1056,7 +1230,41 @@ def _():
     assert all(i["is_actual_item"] and not i["priority"] for i in view["items"]), view["items"]
     legacy = build_temp_edit_view(raw["transactions"])  # temp รุ่นเก่าเป็น list
     assert legacy["grand_total"] is None and len(legacy["items"]) == 2, legacy
+    assert view["discounts"] == [] and legacy["discounts"] == [], view
     return "ข้าว + VAT (ตัดบรรทัดยอดรวม), ยอดสุทธิ 107 ลงตัว"
+
+
+@check("หน้าแก้ไข: ส่วนลดแยก key + บันทึกกลับแล้วหักถูก + LIFF เก่าไม่ถูกตัดงบเพิ่ม")
+def _():
+    from model.db import build_temp_edit_view, merge_edit_discounts, select_billable_items
+
+    raw = {
+        "grand_total": 102.0,
+        "transactions": _SEVEN_ELEVEN_ITEMS + [
+            {"item": "ส่วนลดเอ๊ะ", "amount": 11.0, "type": "discount"},
+            {"item": "บิลนี้ประหยัด", "amount": 11.0, "type": "discount"},
+        ],
+    }
+    view = build_temp_edit_view(raw)
+    # items ห้ามมีบรรทัดส่วนลด ไม่งั้น LIFF เวอร์ชันเก่าจะส่งกลับมาเป็นรายจ่าย
+    assert all(i.get("type") != "discount" for i in view["items"]), view["items"]
+    assert sum(i["amount"] for i in view["items"]) == 113.0, view["items"]
+    assert [d["amount"] for d in view["discounts"]] == [11.0], view["discounts"]
+    assert view["total_matched"] is True, view
+
+    # LIFF ใหม่ส่ง discounts กลับ → บันทึก 102 (เส้นทางแก้ไขไม่มี grand_total)
+    new_items = merge_edit_discounts(view["items"], view["discounts"])
+    saved, matched = select_billable_items(new_items)
+    assert round(sum(i["amount"] for i in saved), 2) == 102.0 and matched is None, saved
+
+    # LIFF เก่าไม่ส่ง discounts → ราคาเต็ม 113 ไม่ใช่ 124
+    saved_old, _ = select_billable_items(merge_edit_discounts(view["items"], None))
+    assert sum(i["amount"] for i in saved_old) == 113.0, saved_old
+
+    # ค่าขยะใน discounts ถูกทิ้ง
+    junk = merge_edit_discounts([{"amount": 50.0}], [{"amount": "abc"}, {"amount": -5}, "x", {}])
+    assert len(junk) == 1, junk
+    return "แยก key, ใหม่ ฿102 / เก่า ฿113, ทิ้งค่าขยะ"
 
 
 @check("ปุ่มสรุปรายวันใน Flex ลิงก์ไป route ที่มีอยู่จริงใน LIFF")

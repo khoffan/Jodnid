@@ -11,7 +11,7 @@ from sqlmodel import Session
 from ai.text_nlp import extract_transactions
 from helper.logger import JodNidLogger
 from helper.utils import Utilities
-from model.db import select_billable_items
+from model.db import resolve_billable
 
 OCR_TIMEOUT_SECONDS = 45
 OCR_MAX_PARALLEL_WORKERS = 3
@@ -134,7 +134,7 @@ def summarize_extraction(data: Any) -> dict[str, Any]:
     """
     สรุปตัวเลขของผลลัพธ์ที่ LLM สกัดมา ไว้ใช้วัดคุณภาพ pipeline
 
-    `amount_saved` คำนวณด้วย `select_billable_items()` ตัวเดียวกับที่ `save_transaction()` ใช้
+    `amount_saved` คำนวณด้วย `resolve_billable()` ตัวเดียวกับที่ `save_transaction()` ใช้ (หักส่วนลดแล้ว)
     จึงเป็นยอดที่จะถูกตัดจากงบผู้ใช้จริง ถ้าไม่ตรงกับ `grand_total` แปลว่ายอดที่ผู้ใช้เห็น
     กับยอดที่ระบบตัดไม่ตรงกัน
     """
@@ -145,14 +145,17 @@ def summarize_extraction(data: Any) -> dict[str, Any]:
     grand_total = _to_float(data.get("grand_total")) if isinstance(data, dict) else None
     amount_all = sum(_to_float(item.get("amount")) or 0.0 for item in items if isinstance(item, dict))
 
-    billable_items, total_matched = select_billable_items(items, grand_total)
+    resolved = resolve_billable(items, grand_total)
+    billable_items, total_matched = resolved["billable"], resolved["total_matched"]
     amount_saved = sum(_to_float(item.get("amount")) or 0.0 for item in billable_items)
+    discount_total = sum(_to_float(d.get("amount")) or 0.0 for d in resolved["discounts"])
 
     return {
         "item_count": len(items),
         "billable_count": len(billable_items),
         "grand_total": grand_total,
         "amount_all": round(amount_all, 2),
+        "discount_total": round(discount_total, 2),
         "amount_saved": round(amount_saved, 2),
         "total_diff": None if grand_total is None else round(amount_saved - grand_total, 2),
         "total_matched": total_matched,

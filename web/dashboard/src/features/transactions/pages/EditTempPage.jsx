@@ -27,6 +27,8 @@ export const EditTempPage = ({ userId }) => {
   const { tempId } = useParams();
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
+  // ส่วนลดแยกจาก items (backend ส่งมาแยก key) — ตอนบันทึก backend กระจายลงรายการตามสัดส่วน
+  const [discounts, setDiscounts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [grandTotal, setGrandTotal] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -51,6 +53,7 @@ export const EditTempPage = ({ userId }) => {
         }));
         setCategories(categoryRes.data || []);
         setItems(editable);
+        setDiscounts(tempRes.data.discounts || []);
         const receiptTotal = parseFloat(tempRes.data.grand_total);
         setGrandTotal(Number.isFinite(receiptTotal) ? receiptTotal : null);
       } catch (e) {
@@ -84,7 +87,17 @@ export const EditTempPage = ({ userId }) => {
     ]);
   };
 
-  const total = items.reduce((sum, item) => sum + toAmount(item.amount), 0);
+  const updateDiscount = (index, field, value) => {
+    setDiscounts(discounts.map((d, i) => (i === index ? { ...d, [field]: value } : d)));
+  };
+
+  const removeDiscount = (index) => {
+    setDiscounts(discounts.filter((_, i) => i !== index));
+  };
+
+  const itemsTotal = items.reduce((sum, item) => sum + toAmount(item.amount), 0);
+  const discountTotal = discounts.reduce((sum, d) => sum + toAmount(d.amount), 0);
+  const total = itemsTotal - discountTotal;
   const totalMismatch = grandTotal !== null && Math.abs(total - grandTotal) > TOTAL_TOLERANCE;
 
   const handleConfirmAll = async () => {
@@ -95,6 +108,13 @@ export const EditTempPage = ({ userId }) => {
       setSaveError("กรุณาใส่จำนวนเงินอย่างน้อย 1 รายการ");
       return;
     }
+    const discountsToSave = discounts
+      .filter((d) => toAmount(d.amount) > 0)
+      .map((d) => ({ ...d, amount: toAmount(d.amount) }));
+    if (discountTotal >= itemsTotal) {
+      setSaveError("ส่วนลดต้องน้อยกว่ายอดรวมของรายการ");
+      return;
+    }
 
     setSaving(true);
     setSaveError(null);
@@ -103,6 +123,7 @@ export const EditTempPage = ({ userId }) => {
         user_id: userId,
         temp_id: tempId,
         items: toSave,
+        discounts: discountsToSave,
       });
       navigate("/summary/daily");
     } catch (e) {
@@ -207,6 +228,47 @@ export const EditTempPage = ({ userId }) => {
             </div>
           </div>
         ))}
+
+        {/* บรรทัดส่วนลด — หักจากยอดรวม แล้ว backend กระจายลงแต่ละรายการตอนบันทึก */}
+        {discounts.map((d, index) => (
+          <div
+            key={`discount-${index}`}
+            className="bg-emerald-50 p-4 rounded-4xl border border-emerald-100 relative"
+          >
+            <button
+              onClick={() => removeDiscount(index)}
+              aria-label="ลบส่วนลด"
+              className="absolute -top-2 -right-2 bg-red-50 text-red-400 p-2 rounded-full shadow-sm"
+            >
+              <Trash2 size={14} />
+            </button>
+            <div className="flex gap-2 items-center">
+              <span className="text-sm">🏷️</span>
+              <input
+                placeholder="ส่วนลด"
+                className="flex-1 text-sm font-bold bg-white border-none rounded-xl p-2.5 focus:ring-2 ring-emerald-500"
+                value={d.item || ""}
+                onChange={(e) => updateDiscount(index, "item", e.target.value)}
+              />
+              <div className="relative w-28">
+                <span className="absolute left-3 top-2.5 text-emerald-600 text-sm">-฿</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="w-full pl-8 p-2.5 bg-white border-none rounded-xl text-sm font-black text-emerald-700 focus:ring-2 ring-emerald-500"
+                  placeholder="0.00"
+                  value={d.amount === 0 ? "" : d.amount}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "" || /^[0-9]*\.?[0-9]*$/.test(val)) {
+                      updateDiscount(index, "amount", val === "" ? 0 : val);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* ปุ่มเพิ่มแถวใหม่ (เผื่อ AI สกัดมาไม่ครบ) */}
@@ -219,6 +281,12 @@ export const EditTempPage = ({ userId }) => {
 
       {/* Bottom Action Bar */}
       <div className="fixed bottom-0 left-0 right-0 px-4 pb-6 pt-3 bg-white/95 space-y-2">
+        {discountTotal > 0 && (
+          <div className="flex justify-between text-xs text-emerald-600">
+            <span>ส่วนลด</span>
+            <span>-฿{discountTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</span>
+          </div>
+        )}
         <div className="flex justify-between text-sm font-bold text-slate-700">
           <span>ยอดรวม</span>
           <span>฿{total.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</span>

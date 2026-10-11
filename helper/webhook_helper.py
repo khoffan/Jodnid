@@ -266,14 +266,35 @@ async def handle_text_message(
                 message=f"Extracted Transactions: {final_transactions}",
                 user_id=user_id,
             )
+            items = (
+                final_transactions.get("transactions")
+                if isinstance(final_transactions, dict)
+                else final_transactions
+            )
+            # ไม่มีรายการที่ยอด > 0 เลย (ยอด 0 / ติดลบตัวเดียว / AI สกัดไม่ได้) → ไม่ส่ง Flex ว่าง
+            # และไม่สร้าง temp ที่กดยืนยันแล้วได้ "บันทึกสำเร็จ 0 รายการ"
+            billable_items, _matched = select_billable_items(
+                items if isinstance(items, list) else [],
+                final_transactions.get("grand_total") if isinstance(final_transactions, dict) else None,
+            )
+            if not billable_items:
+                logger.info(
+                    module="webhook_text_ai", message="no billable items", user_id=user_id
+                )
+                LineUtils.send_push_notification(
+                    user_id,
+                    content=(
+                        "🤔 จดนิดไม่พบรายการที่จะบันทึกครับ\n"
+                        "จำนวนเงินต้องมากกว่า 0 เช่น 'ค่าข้าว 60'"
+                    ),
+                    alt_text="ไม่พบรายการที่จะบันทึก",
+                    quick_reply=quick_reply,
+                )
+                return
+
             skip_confirm, needs_review = resolve_confirmation(final_transactions, user_record)
             quick_reply = get_quick_reply(skip_confirm)
             if skip_confirm:
-                items = (
-                    final_transactions.get("transactions")
-                    if isinstance(final_transactions, dict)
-                    else final_transactions
-                )
                 result = DBManagerTransactions.confirm_and_save_transaction(
                     db,
                     items=items,

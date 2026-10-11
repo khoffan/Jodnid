@@ -9,6 +9,8 @@ from model.db.admin import DBManagerAdmin
 from model.db.billable import (
     BILLABLE_TOTAL_TOLERANCE,
     build_temp_edit_view,
+    merge_edit_discounts,
+    resolve_billable,
     select_billable_items,
 )
 from model.db.budget import DBManagerBudget
@@ -28,5 +30,7 @@ __all__ = [
     "DBManagerMonitoring",
     "DBManagerTransactions",
     "DBManagerUsers",
+    "merge_edit_discounts",
+    "resolve_billable",
     "select_billable_items",
 ]

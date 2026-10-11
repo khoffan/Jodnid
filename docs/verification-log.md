@@ -12,6 +12,46 @@
 
 ---
 
+## 2026-10-11 19:24 (+07) — `hotfix/receipt-discount` ส่วนลดในใบเสร็จ
+
+ต้นเหตุ: ใบ 7-Eleven จริง (สินค้า 113 − ส่วนลดเอ๊ะ 11 = สุทธิ 102, VAT Included) ถูก LLM ติดป้ายส่วนลดเป็น
+"ภาษีมูลค่าเพิ่ม (VAT) ฿11" หัว Flex โชว์ ฿102 (ถูกบีบให้เท่า `grand_total`) แต่ถ้ากดยืนยันจะตัดงบ ฿124
+
+- prompt: เพิ่ม `type: "discount"` (ยอดเป็นเลขบวก), ห้ามติดป้ายส่วนลดเป็น VAT, ข้ามบรรทัด "บิลนี้ประหยัด" และ 0.00
+- `resolve_billable()` (กติกาที่เดียว, `select_billable_items` ห่อตัวนี้): ตัดบรรทัด 0, ลองผสม
+  {สินค้า, สินค้า+VAT} × {หักทุกส่วนลด, ตัดบรรทัดสรุปซ้ำ, ไม่หัก}, กระจายส่วนลดตามสัดส่วน ปัด 2 ตำแหน่ง
+  เศษไปรายการแพงสุด, ส่วนลด ≥ ยอดสินค้า = `False`
+- Flex: หัวบิล = ยอดที่จะตัดงบจริง (เลิกบีบ), แถว "🏷️ ส่วนลด -฿", ยอดไม่ลงตัว = เตือน + ปุ่มแก้ไขขึ้นก่อน
+- หน้า edit-temp: ส่วนลดแยก key `discounts` (LIFF เก่าไม่ส่งกลับ = บันทึกราคาเต็ม ไม่ถูกตัดงบเพิ่ม)
+
+### ชุดตรวจอัตโนมัติ
+
+- `python scripts/verify_pipeline.py` → **52/52** (เพิ่ม 4 หัวข้อ: หักส่วนลด 10 รูปแบบ + ปัดเศษ + ข้ามหมวด,
+  Flex ยอดไม่ลงตัว, หน้าแก้ไข LIFF ใหม่/เก่า, end-to-end บน SQLite: ยืนยัน ฿102 → undo ฿0 → หน้าแก้ไข ฿102)
+  - ระหว่างเขียนพบ `current_spent` สะสมเป็น float ได้ 101.99999999999999 — พฤติกรรมเดิม แสดงผลด้วย `:,.2f`
+    จึงเทียบหลังปัดในชุดตรวจ ไม่ได้แก้โค้ด
+  - Windows console ต้องรันด้วย `PYTHONIOENCODING=utf-8` ไม่งั้นพิมพ์ผลภาษาไทยไม่ได้ (UnicodeEncodeError)
+- `npm run build` / `npm run lint` ของ dashboard ผ่าน
+
+### รายการเก่าที่อาจบันทึกผิด (รันบน production แบบอ่านอย่างเดียว)
+
+```sql
+SELECT COUNT(*) AS rows, COUNT(DISTINCT user_id) AS users, COALESCE(SUM(amount), 0) AS total
+FROM transactions
+WHERE attachment_id IS NOT NULL
+  AND transaction_type = 'expense'
+  AND (item_name ILIKE '%vat%' OR item_name LIKE '%ภาษีมูลค่าเพิ่ม%');
+```
+
+DB ในเครื่อง (dev): 1 แถว ยอด 0 — ตัวเลขนี้นับรวมบรรทัด VAT ที่ถูกต้องด้วย ต้องเปิดดูรูปแนบประกอบ
+
+### ยังไม่ได้ตรวจ
+
+- ส่งรูปใบ 7-Eleven ใบเดิมผ่าน LINE จริง (คุณภาพของ prompt ใหม่ต้องวัดด้วย `ocr_bench.py` / ใช้จริง)
+- หน้า edit-temp บนมือถือจริง (แถวส่วนลด แก้/ลบ, ยอดรวมหักส่วนลด)
+
+---
+
 ## 2026-09-26 20:39 (+07) — ลบ @heroui/framer-motion + แยกหน้า Onboarding ของ LIFF / web
 
 - admin console: `npm uninstall @heroui/react @heroui/styles framer-motion` (ไม่มีไฟล์ไหน import) — build ผ่าน

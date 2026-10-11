@@ -325,7 +325,10 @@ class LiffApi:
                 message=f"Confirming bulk transaction for user_id: {user_id} with temp_id: {temp_id}",
                 user_id=user_id,
             )
-            saved = confirme_data_from_edit(db, temp_id, user_id, items, logger)
+            # LIFF เวอร์ชันเก่าไม่ส่ง discounts มา = บันทึกราคาเต็ม (ไม่ถูกตัดงบเพิ่ม)
+            saved = confirme_data_from_edit(
+                db, temp_id, user_id, items, logger, discounts=data.get("discounts")
+            )
             if saved is None:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

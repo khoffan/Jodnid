@@ -25,7 +25,7 @@ from sqlmodel import Session, and_, extract, func, or_, select
 
 from core.config_settings import settings
 from helper.logger import JodNidLogger
-from model.db import DBManagerCategories, select_billable_items
+from model.db import DBManagerCategories, resolve_billable
 from model.models import Categories, SystemConfiguration, Transactions, UserBudget, Users, engine
 
 is_test_mode = settings.TEST_MODE
@@ -151,19 +151,19 @@ class LineUtils:
     def create_dynamic_flex_receipt(
         data: dict, temp_id: Optional[str] = None, skip_confirm: bool = False
     ):
-        grand_total = data.get("grand_total", 0)
+        # ไม่มี key = ไม่มียอดให้เทียบ (None) เหมือน resolve_confirmation() ไม่ใช่ 0 ซึ่งจะถูกนับว่าไม่ลงตัว
+        grand_total = data.get("grand_total")
         transactions = data.get("transactions")
         line_liff_id = settings.LINE_LIFF_ID
 
         # ใช้ตัวเลือกรายการชุดเดียวกับ save_transaction() เพื่อให้บิลที่ผู้ใช้เห็นตรงกับยอดที่บันทึกเสมอ
-        billable_items, _total_matched = select_billable_items(transactions, grand_total)
+        resolved = resolve_billable(transactions, grand_total)
+        billable_items = resolved["items"]  # ราคาเต็ม ส่วนลดแสดงเป็นแถวแยกด้านล่าง
+        total_matched = resolved["total_matched"]
 
+        # หัวบิลคือยอดที่จะตัดงบจริง ห้ามบีบให้เท่า grand_total — เคยทำให้ยอดไม่ลงตัวถูกซ่อนจากผู้ใช้
         try:
-            total = sum(float(t.get("amount", 0)) for t in billable_items)
-            if grand_total is not None and grand_total > 0:
-                diff = total - grand_total
-                if diff > 0:
-                    total = total - diff
+            total = sum(float(t.get("amount", 0)) for t in resolved["billable"])
         except Exception as e:
             print(f"Error calculating total from transactions: {str(e)}")
             total = 0.0
@@ -225,6 +225,47 @@ class LineUtils:
                 }
             )
 
+        # แถวส่วนลด — ยอดเป็นลบ ให้ผู้ใช้ตรวจว่า AI อ่านถูก (รายการ − ส่วนลด = หัวบิล)
+        for d in resolved["discounts"]:
+            item_rows.append(
+                {
+                    "type": "box",
+                    "layout": "horizontal",
+                    "contents": [
+                        {
+                            "type": "text",
+                            "text": f"🏷️ {d.get('item') or 'ส่วนลด'}",
+                            "size": "sm",
+                            "color": "#1DB446",
+                            "flex": 4,
+                        },
+                        {
+                            "type": "text",
+                            "text": f"-฿{float(d['amount']):,.2f}",
+                            "size": "sm",
+                            "color": "#1DB446",
+                            "align": "end",
+                            "flex": 2,
+                        },
+                    ],
+                }
+            )
+
+        if total_matched is False and grand_total is not None:
+            item_rows.append(
+                {
+                    "type": "text",
+                    "text": (
+                        f"⚠️ ยอดไม่ตรงกับใบเสร็จ (ใบเสร็จ ฿{float(grand_total):,.2f}) "
+                        "กรุณากดแก้ไขรายการก่อนบันทึก"
+                    ),
+                    "size": "xs",
+                    "color": "#D97706",
+                    "wrap": True,
+                    "margin": "md",
+                }
+            )
+
         # 🎨 ไดนามิกปรับแต่งตามสถานะ skip_confirm
         header_title = "✨ บันทึกสำเร็จเรียบร้อย" if skip_confirm else "ตรวจสอบรายการ"
         header_color = (
@@ -271,32 +312,41 @@ class LineUtils:
 
         # 🛡️ เงื่อนไข Footer: ถ้าไม่ใช่โหมด Bypass ให้เปิดกล่องปุ่มสำหรับกดยืนยันตามสถาปัตยกรรมเดิม
         if not skip_confirm:
+            confirm_button = {
+                "type": "button",
+                "style": "primary",
+                "color": "#1DB446",
+                "action": {
+                    "type": "postback",
+                    "label": "✅ ยืนยันบันทึกรายการ",
+                    "data": f"action=confirm&temp_id={temp_id}",
+                },
+            }
+            edit_button = {
+                "type": "button",
+                "style": "secondary",
+                "color": "#E5E7EB",
+                "margin": "sm",
+                "action": {
+                    "type": "uri",
+                    "label": "✏️ แก้ไขรายการ",
+                    "uri": f"https://liff.line.me/{line_liff_id}?path=/edit-temp/{temp_id}",
+                },
+            }
+            if total_matched is False:
+                # ยอดไม่ลงตัว: ให้ปุ่มแก้ไขเด่นและอยู่บนสุด ปุ่มยืนยันลดเป็นปุ่มรอง
+                edit_button.update({"style": "primary", "color": "#D97706", "margin": "none"})
+                confirm_button.update({"style": "secondary", "color": "#E5E7EB", "margin": "sm"})
+                buttons = [edit_button, confirm_button]
+            else:
+                buttons = [confirm_button, edit_button]
+
             flex_json["footer"] = {
                 "type": "box",
                 "layout": "vertical",
                 "spacing": "sm",
                 "contents": [
-                    {
-                        "type": "button",
-                        "style": "primary",
-                        "color": "#1DB446",
-                        "action": {
-                            "type": "postback",
-                            "label": "✅ ยืนยันบันทึกรายการ",
-                            "data": f"action=confirm&temp_id={temp_id}",
-                        },
-                    },
-                    {
-                        "type": "button",
-                        "style": "secondary",
-                        "color": "#E5E7EB",
-                        "margin": "sm",
-                        "action": {
-                            "type": "uri",
-                            "label": "✏️ แก้ไขรายการ",
-                            "uri": f"https://liff.line.me/{line_liff_id}?path=/edit-temp/{temp_id}",
-                        },
-                    },
+                    *buttons,
                     {
                         "type": "button",
                         "style": "link",

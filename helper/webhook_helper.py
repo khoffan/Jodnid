@@ -17,6 +17,7 @@ from model.db import (
     DBManagerDashboard,
     DBManagerTransactions,
     DBManagerUsers,
+    merge_edit_discounts,
     select_billable_items,
 )
 from model.models import Users
@@ -586,9 +587,11 @@ def confirme_data_from_edit(
     user_id: str,
     items: List[Dict[str, Any]] = None,
     logger: JodNidLogger = None,
+    discounts: List[Dict[str, Any]] = None,
 ) -> bool | None:
     """บันทึกรายการที่ผู้ใช้แก้ใน LIFF แล้วแจ้งผลทาง LINE
 
+    `discounts` คือบรรทัดส่วนลดจากหน้าแก้ไข ถูกกระจายลงรายการตามสัดส่วนตอนบันทึก
     คืน True = บันทึกแล้ว, False = ไม่พบ temp (หมดอายุ/บันทึกไปแล้ว), None = เกิดข้อผิดพลาด
     """
     if logger is None:
@@ -597,7 +600,7 @@ def confirme_data_from_edit(
     try:
         # 1. บันทึกลง DB และดึงข้อมูลสรุปงบที่อัปเดต
         result = DBManagerTransactions.confirm_and_save_transaction(
-            db, temp_id=post_temp_id, edit=True, items=items
+            db, temp_id=post_temp_id, edit=True, items=merge_edit_discounts(items, discounts)
         )
         logger.info(module="webhook_postback_edit", message=f"result: {result}", user_id=user_id)
         if result:

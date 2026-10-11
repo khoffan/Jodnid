@@ -546,6 +546,29 @@ def _():
     return "บันทึกทันที พร้อม grand_total"
 
 
+@check("ข้อความที่ไม่มีรายการยอด > 0 (ยอด 0 / ติดลบ / AI สกัดไม่ได้) ไม่ส่ง Flex ว่าง")
+def _():
+    cases = {
+        "ยอด 0": {"grand_total": None, "transactions": [{"item": "ข้าว", "amount": 0}]},
+        "ติดลบตัวเดียว": {"grand_total": None, "transactions": [{"item": "คืน", "amount": -50}]},
+        "AI สกัดไม่ได้": None,
+    }
+    for name, extracted in cases.items():
+        for bypass in (True, False):
+            logger, pushes, saved, temps = _run_text_flow("ข้าว 0", extracted, bypass)
+            assert not saved and not temps, f"{name} bypass={bypass}: ไม่ควรบันทึก/สร้าง temp"
+            assert any(isinstance(p, str) and "ไม่พบรายการที่จะบันทึก" in p for p in pushes), (
+                f"{name} bypass={bypass}: ต้องบอกผู้ใช้ ได้ {pushes}"
+            )
+            assert not logger.errors, f"{name}: เกิด error {logger.errors}"
+    # ข้อความปกติยังไม่โดนดัก
+    _logger, pushes, saved, _temps = _run_text_flow(
+        "ค่าข้าว 60", {"grand_total": None, "transactions": [{"item": "ค่าข้าว", "amount": 60}]}, True
+    )
+    assert saved and not any("ไม่พบรายการ" in str(p) for p in pushes), pushes
+    return "3 แบบ × bypass เปิด/ปิด = แจ้งผู้ใช้ ไม่บันทึก / 'ค่าข้าว 60' บันทึกปกติ"
+
+
 def _run_image_flow(extracted, bypass: bool):
     """เรียก handle_image_message จริงโดยแทน LINE API, OCR และ DB ด้วยตัวปลอม"""
     import helper.webhook_helper as wh

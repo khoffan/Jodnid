@@ -368,6 +368,68 @@ class LineUtils:
         return flex_json
 
     @staticmethod
+    def create_no_items_flex(temp_id: str):
+        """อ่านรูปได้แต่ไม่พบรายการที่ยอด > 0 — ไม่มีปุ่มยืนยัน (กดแล้วจะได้ "บันทึกสำเร็จ 0 รายการ")
+        เหลือแค่ปุ่มเพิ่มรายการเองใน LIFF ซึ่งรายการที่บันทึกยังผูกกับรูปนี้ผ่าน temp
+        """
+        line_liff_id = settings.LINE_LIFF_ID
+        return {
+            "type": "bubble",
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "spacing": "md",
+                "contents": [
+                    {
+                        "type": "text",
+                        "text": "🤔 ไม่พบรายการในรูปนี้",
+                        "weight": "bold",
+                        "size": "md",
+                        "color": "#D97706",
+                    },
+                    {
+                        "type": "text",
+                        "text": (
+                            "จดนิดอ่านรูปได้ แต่ไม่พบรายการที่มียอดเงิน "
+                            "กดเพิ่มรายการเองได้ รายการจะผูกกับรูปนี้ให้"
+                        ),
+                        "size": "sm",
+                        "color": "#555555",
+                        "wrap": True,
+                    },
+                ],
+            },
+            "footer": {
+                "type": "box",
+                "layout": "vertical",
+                "spacing": "sm",
+                "contents": [
+                    {
+                        "type": "button",
+                        "style": "primary",
+                        "color": "#D97706",
+                        "action": {
+                            "type": "uri",
+                            "label": "✏️ เพิ่มรายการเอง",
+                            "uri": f"https://liff.line.me/{line_liff_id}?path=/edit-temp/{temp_id}",
+                        },
+                    },
+                    {
+                        "type": "button",
+                        "style": "link",
+                        "color": "#FF3B30",
+                        "height": "sm",
+                        "action": {
+                            "type": "postback",
+                            "label": "❌ ยกเลิก",
+                            "data": f"action=cancel&temp_id={temp_id}",
+                        },
+                    },
+                ],
+            },
+        }
+
+    @staticmethod
     def get_instruction_flex():
         """สร้าง Flex Message แนะนำวิธีการใช้งานแอป จดนิด"""
 

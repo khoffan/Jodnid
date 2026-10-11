@@ -425,6 +425,31 @@ async def handle_image_message(
             return
         ocr_result = ocr_json["text"]
         final_transactions = ocr_result
+
+        items = (
+            final_transactions.get("transactions")
+            if isinstance(final_transactions, dict)
+            else final_transactions
+        )
+        billable_items, _matched = select_billable_items(
+            items if isinstance(items, list) else [],
+            final_transactions.get("grand_total") if isinstance(final_transactions, dict) else None,
+        )
+        if not billable_items:
+            # ไม่มีรายการยอด > 0 เลย: ต่างจาก text ตรงที่ยังเก็บ temp ไว้ (ไม่บันทึกแม้เปิดโหมดด่วน)
+            # ให้ผู้ใช้เพิ่มรายการเองใน LIFF ได้โดยรายการยังผูกกับรูป — แต่ไม่มีปุ่มยืนยันที่ได้ 0 รายการ
+            logger.info(module="webhook_image_ai", message="no billable items", user_id=user_id)
+            temp_id = DBManagerTransactions.save_temp_transaction(
+                db, user_id, final_transactions, attachment_id=attachment_id, source_type="image"
+            )
+            LineUtils.send_push_notification(
+                user_id,
+                content=LineUtils.create_no_items_flex(temp_id),
+                alt_text="ไม่พบรายการในรูปนี้",
+                quick_reply=get_quick_reply(False),
+            )
+            return
+
         skip_confirm, needs_review = resolve_confirmation(final_transactions, user_record)
         quick_reply = get_quick_reply(skip_confirm)
         if skip_confirm:

@@ -638,6 +638,32 @@ def _():
     return "บันทึกทันที + ผูก attachment"
 
 
+@check("รูปที่ไม่มีรายการยอด > 0: เก็บ temp ผูกรูป + Flex มีแค่ปุ่มเพิ่มเอง ไม่มีปุ่มยืนยัน")
+def _():
+    import json
+
+    from helper.utils import LineUtils
+
+    zero_only = {
+        "grand_total": None,
+        "transactions": [{"item": "M-Stamp", "amount": 0}, {"item": "สิทธิ์แลก", "amount": 0}],
+    }
+    for bypass in (True, False):
+        logger, pushes, saved, temps = _run_image_flow(zero_only, bypass)
+        assert not saved, f"bypass={bypass}: ห้ามบันทึกทันที"
+        assert len(temps) == 1 and temps[0].get("attachment_id") == "att-1", temps
+        flex = json.dumps(pushes, ensure_ascii=False)
+        assert "ไม่พบรายการในรูปนี้" in flex and "✏️ เพิ่มรายการเอง" in flex, pushes
+        assert "ยืนยันบันทึก" not in flex, "ต้องไม่มีปุ่มยืนยัน"
+        assert not logger.errors, logger.errors
+
+    flex = LineUtils.create_no_items_flex("t-1")
+    buttons = flex["footer"]["contents"]
+    assert buttons[0]["action"]["uri"].endswith("?path=/edit-temp/t-1"), buttons[0]
+    assert buttons[1]["action"]["data"] == "action=cancel&temp_id=t-1", buttons[1]
+    return "bypass เปิด/ปิด: ไม่บันทึก, temp ผูก att-1, ปุ่มเพิ่มเอง + ยกเลิก"
+
+
 # ----------------------------------------------------------- Admin console
 
 

@@ -17,7 +17,7 @@ export default function WebNavbar({ navigate, logout }) {
           className="flex items-center gap-3 text-left"
           aria-label="ไปหน้ารายการของฉัน"
         >
-          <span className="text-xl p-2 bg-primary-soft text-primary-ink rounded-xl">💼</span>
+          <img src="/logo-mark.png" alt="JodNid" className="w-10 h-10 rounded-xl" />
           <div>
             <p className="font-bold text-gray-900 text-lg tracking-tight">JodNid</p>
             <p className="text-xs text-gray-500">บัญชีรายรับ-รายจ่าย</p>

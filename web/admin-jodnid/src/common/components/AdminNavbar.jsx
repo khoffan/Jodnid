@@ -27,6 +27,7 @@ export default function AdminNavbar() {
   return (
     <nav className="flex items-center px-6 py-3 border-b border-gray-200 bg-white/70 backdrop-blur-md sticky top-0 z-50 justify-between">
       <div className="flex items-center gap-2">
+        <img src="/logo-mark.png" alt="JodNid" className="w-8 h-8 rounded-lg" />
         <p className="font-bold text-gray-800">JodNid ADMIN</p>
       </div>
       <div className="hidden sm:flex items-center gap-6">

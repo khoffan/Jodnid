@@ -21,6 +21,11 @@ export default function LoginPage() {
       <div className="max-w-md w-full bg-white rounded-[2.5rem] shadow-xl p-8 border border-gray-100">
         {/* Header Section */}
         <div className="text-center mb-8">
+          <img
+            src="/logo-mark.png"
+            alt="JodNid"
+            className="w-16 h-16 rounded-2xl mx-auto mb-4"
+          />
           <h1 className="text-3xl font-bold text-gray-900">
             ยินดีต้อนรับกลับมา
           </h1>

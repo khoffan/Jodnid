@@ -10,9 +10,11 @@ export default function LoginPage() {
     <div className="flex flex-col items-center justify-center min-h-[80vh] px-4">
       {/* โลโก้และชื่อแอป */}
       <div className="text-center mb-10">
-        <div className="w-16 h-16 bg-primary-soft rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm border border-primary-soft-strong">
-          <span className="text-3xl">💰</span>
-        </div>
+        <img
+          src="/logo-mark.png"
+          alt="JodNid"
+          className="w-20 h-20 rounded-2xl mx-auto mb-4 shadow-sm border border-gray-100"
+        />
         <h1 className="text-4xl font-extrabold text-gray-800 tracking-tight mb-2">
           JodNid
         </h1>

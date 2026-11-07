@@ -41,7 +41,7 @@ export default function AdminSidebar() {
   return (
     <nav
       aria-label="Admin"
-      className="bg-night text-night-text lg:w-60 lg:shrink-0 lg:min-h-screen px-3.5 py-3 lg:py-5 flex flex-col gap-3 lg:gap-6"
+      className="bg-night text-night-text lg:w-60 lg:shrink-0 lg:h-full lg:overflow-y-autopx-3.5 py-3 lg:py-5 flex flex-col gap-3 lg:gap-6"
     >
       <div className="flex items-center gap-2.5 px-2">
         <div className="w-8 h-8 rounded-lg bg-brand-bright flex items-center justify-center">

@@ -49,9 +49,10 @@ export default function App() {
     );
   }
   return (
-    <div className="min-h-screen lg:flex">
+    // จอใหญ่: ล็อกความสูงเท่าจอ ให้ sidebar อยู่กับที่ แล้วเลื่อนเฉพาะเนื้อหาใน main
+    <div className="min-h-screen lg:flex lg:h-screen lg:overflow-hidden">
       {user && <AdminSidebar />}
-      <main className="flex-1 min-w-0">{element}</main>
+      <main className="flex-1 min-w-0 lg:overflow-y-auto">{element}</main>
     </div>
   );
 }

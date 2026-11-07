@@ -1,10 +1,11 @@
 export default function Switch({ onChange, value }) {
   return (
     <button
+      type="button"
       onClick={() => onChange(!value)}
       className={`
-        relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20
-        ${value ? "bg-blue-600" : "bg-gray-200"}
+        relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-brand/30
+        ${value ? "bg-brand" : "bg-[#c5ccc6]"}
       `}
     >
       <span className="sr-only">Toggle Input Mode</span>

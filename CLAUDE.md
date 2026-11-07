@@ -264,5 +264,5 @@ npm run build && npm run lint
 รายการเต็มพร้อม `file:line` อยู่ใน [docs/backlog.md](docs/backlog.md) แบ่งตาม branch ที่จะใช้แก้
 **ห้ามถือว่าโค้ดเดิมเป็นตัวอย่างที่ถูก** จุดที่ยังผิดกฎข้างบนอยู่:
 
-- บางหน้ายังใช้ `alert()` แทนข้อความในหน้า (Onboarding, admin console)
+- บางหน้ายังใช้ `alert()` แทนข้อความในหน้า (Onboarding)
 - แก้ข้อไหนแล้ว ให้ลบออกจาก backlog ในคอมมิตเดียวกัน

@@ -1,14 +1,35 @@
 import { useEffect, useState } from "react";
-import { FolderTree, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Info, Pencil, Trash2 } from "lucide-react";
 import useCategoriesStore from "../store/categories.store";
+import { Alert, Card, EmptyRow, PageHeader } from "../../../common/components/ui";
+import { btn, field, labelText } from "../../../common/lib/classes";
 
 const EMPTY_FORM = { name: "", icon: "📁", parent_id: "" };
+
+// เรียงเป็นต้นไม้: หมวดแม่ ตามด้วยหมวดย่อยของมัน — หมวดย่อยที่หาแม่ไม่เจอไปต่อท้าย
+const toTree = (categories) => {
+  const parents = categories.filter((category) => !category.parent_id);
+  const parentIds = new Set(parents.map((category) => category.id));
+  const rows = [];
+  parents.forEach((parent) => {
+    const children = categories.filter((category) => category.parent_id === parent.id);
+    rows.push({ category: parent, child: false, kids: children.length });
+    children.forEach((child) => rows.push({ category: child, child: true, kids: 0 }));
+  });
+  categories
+    .filter((category) => category.parent_id && !parentIds.has(category.parent_id))
+    .forEach((orphan) => rows.push({ category: orphan, child: true, kids: 0 }));
+  return rows;
+};
 
 export const CategoriesPage = () => {
   const { categories, isLoading, error, fetchCategories, createCategory, updateCategory, deleteCategory } =
     useCategoriesStore();
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  // ผลของการกระทำล่าสุด แสดงในหน้าแทน alert()
+  const [notice, setNotice] = useState(null);
 
   useEffect(() => {
     fetchCategories();
@@ -23,6 +44,7 @@ export const CategoriesPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setNotice(null);
     const result = editingId
       ? await updateCategory(editingId, { name: form.name, icon: form.icon })
       : await createCategory({
@@ -32,135 +54,191 @@ export const CategoriesPage = () => {
         });
 
     if (!result.success) {
-      alert(result.error);
+      setNotice({ tone: "error", title: editingId ? "บันทึกไม่สำเร็จ" : "เพิ่มหมวดหมู่ไม่สำเร็จ", text: result.error });
       return;
     }
+    setNotice({ tone: "success", title: editingId ? "บันทึกการแก้ไขแล้ว" : `เพิ่ม "${form.name}" แล้ว` });
     resetForm();
   };
 
   const handleEdit = (category) => {
+    setDeletingId(null);
     setEditingId(category.id);
     setForm({ name: category.name, icon: category.icon ?? "📁", parent_id: "" });
   };
 
   const handleDelete = async (category) => {
-    if (!confirm(`ยืนยันลบหมวดหมู่ "${category.name}"?`)) return;
+    setDeletingId(null);
+    setNotice(null);
     const result = await deleteCategory(category.id);
-    if (!result.success) {
-      alert(result.error);
-    }
+    setNotice(
+      result.success
+        ? { tone: "success", title: `ลบ "${category.name}" แล้ว` }
+        : { tone: "error", title: `ลบ "${category.name}" ไม่สำเร็จ`, text: result.error },
+    );
+    if (result.success && editingId === category.id) resetForm();
   };
 
+  const rows = toTree(categories);
+
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <FolderTree className="text-blue-500" /> หมวดหมู่ส่วนกลาง
-        </h1>
-        <p className="text-gray-500 text-sm mt-1">
-          หมวดหมู่ที่ผู้ใช้ทุกคนเห็น เพิ่มที่นี่แล้ว AI จะนำไปใช้จัดหมวดหมู่ให้เองอัตโนมัติ
-        </p>
-      </div>
+    <div className="px-4 sm:px-8 py-7 max-w-[1120px] space-y-5">
+      <PageHeader
+        title="Categories"
+        subtitle="หมวดหมู่ส่วนกลางที่ผู้ใช้ทุกคนเห็น · AI ดึงไปใช้ใน prompt อัตโนมัติ · งบตัดที่หมวดแม่"
+      />
 
-      <form
-        onSubmit={handleSubmit}
-        className="flex flex-wrap gap-3 items-end bg-white border border-gray-100 rounded-xl p-4 shadow-sm"
-      >
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">ไอคอน</label>
-          <input
-            value={form.icon}
-            onChange={(e) => setForm({ ...form, icon: e.target.value })}
-            className="border border-gray-200 rounded-lg px-3 py-2 text-sm w-20 text-center"
-            maxLength={4}
-          />
-        </div>
-        <div className="flex-1 min-w-48">
-          <label className="block text-xs text-gray-500 mb-1">ชื่อหมวดหมู่</label>
-          <input
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="เช่น สุขภาพและความงาม"
-            className="border border-gray-200 rounded-lg px-3 py-2 text-sm w-full"
-            required
-          />
-        </div>
-        {!editingId && (
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">อยู่ใต้หมวดหมู่</label>
-            <select
-              value={form.parent_id}
-              onChange={(e) => setForm({ ...form, parent_id: e.target.value })}
-              className="border border-gray-200 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="">— เป็นหมวดหมู่หลัก —</option>
-              {parents.map((parent) => (
-                <option key={parent.id} value={parent.id}>
-                  {parent.icon} {parent.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <button
-          type="submit"
-          className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600"
-        >
-          <Plus size={16} />
-          {editingId ? "บันทึกการแก้ไข" : "เพิ่มหมวดหมู่"}
-        </button>
-        {editingId && (
-          <button
-            type="button"
-            onClick={resetForm}
-            className="flex items-center gap-2 px-3 py-2 text-gray-500 rounded-lg text-sm hover:bg-gray-100"
-          >
-            <X size={16} /> ยกเลิก
-          </button>
-        )}
-      </form>
-
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-100 rounded-xl text-sm text-red-600">
-          {error}
-        </div>
+      {notice && (
+        <Alert tone={notice.tone} title={notice.title} onClose={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
       )}
+      {error && <Alert title="ดึงหมวดหมู่ไม่สำเร็จ">{error}</Alert>}
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        {isLoading && <p className="px-4 py-8 text-center text-gray-400 text-sm">กำลังโหลด...</p>}
+      <div className="flex flex-wrap gap-4 items-start">
+        <Card aria-labelledby="category-tree" className="flex-[999_1_520px] min-w-0 overflow-hidden">
+          <div className="px-5 py-4 border-b border-line-soft">
+            <h2 id="category-tree" className="text-base font-semibold">
+              Global categories <span className="text-muted font-medium">· {categories.length}</span>
+            </h2>
+          </div>
 
-        {!isLoading && categories.length === 0 && (
-          <p className="px-4 py-8 text-center text-gray-400 text-sm">ยังไม่มีหมวดหมู่ส่วนกลาง</p>
-        )}
+          {isLoading && <EmptyRow>กำลังโหลด...</EmptyRow>}
+          {!isLoading && categories.length === 0 && <EmptyRow>ยังไม่มีหมวดหมู่ส่วนกลาง</EmptyRow>}
 
-        <ul className="divide-y divide-gray-100">
-          {!isLoading &&
-            categories.map((category) => (
-              <li key={category.id} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50">
-                <span className="text-xl w-8 text-center">{category.icon ?? "📁"}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-800">{category.name}</p>
-                  {category.parent_name && (
-                    <p className="text-xs text-gray-400">อยู่ใต้ {category.parent_name}</p>
+          <ul>
+            {!isLoading &&
+              rows.map(({ category, child, kids }) => (
+                <li
+                  key={category.id}
+                  className={`border-t border-line-soft first:border-t-0 ${
+                    editingId === category.id ? "bg-brand-soft" : ""
+                  }`}
+                >
+                  <div className={`flex items-center gap-3 py-2.5 pr-5 ${child ? "pl-14" : "pl-5"}`}>
+                    <span
+                      className={`rounded-lg bg-canvas flex items-center justify-center shrink-0 ${
+                        child ? "w-7 h-7 text-[15px]" : "w-9 h-9 text-lg"
+                      }`}
+                    >
+                      {category.icon ?? "📁"}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className={child ? "" : "font-semibold"}>{category.name}</p>
+                      {kids > 0 && <p className="text-xs text-muted">{kids} หมวดย่อย</p>}
+                      {child && !parents.some((p) => p.id === category.parent_id) && category.parent_name && (
+                        <p className="text-xs text-muted">อยู่ใต้ {category.parent_name}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(category)}
+                      aria-label={`Edit ${category.name}`}
+                      className={btn.icon}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingId(deletingId === category.id ? null : category.id)}
+                      aria-label={`Delete ${category.name}`}
+                      className={`${btn.icon} text-red-700`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  {deletingId === category.id && (
+                    <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 pr-5 ${child ? "pl-14" : "pl-5"}`}>
+                      <p className="text-red-800">ลบหมวดหมู่ "{category.name}"?</p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDeletingId(null)}
+                          className="h-9 px-3 rounded-lg border border-field bg-white hover:bg-surface-soft"
+                        >
+                          ยกเลิก
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(category)}
+                          className="h-9 px-3 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800"
+                        >
+                          ลบ
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </div>
-                <button
-                  onClick={() => handleEdit(category)}
-                  className="p-2 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-blue-50"
-                  title="แก้ไข"
-                >
-                  <Pencil size={16} />
+                </li>
+              ))}
+          </ul>
+        </Card>
+
+        <Card aria-labelledby="category-form" className="flex-[1_1_320px] min-w-0 p-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex justify-between items-center gap-2">
+              <h2 id="category-form" className="text-base font-semibold">
+                {editingId ? "แก้ไขหมวดหมู่" : "เพิ่มหมวดหมู่ใหม่"}
+              </h2>
+              {editingId && (
+                <button type="button" onClick={resetForm} className="text-[13px] text-muted underline">
+                  ยกเลิก
                 </button>
-                <button
-                  onClick={() => handleDelete(category)}
-                  className="p-2 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50"
-                  title="ลบ"
+              )}
+            </div>
+
+            <div className="flex gap-3">
+              <label className="w-[76px] space-y-1.5">
+                <span className={labelText}>ไอคอน</span>
+                <input
+                  value={form.icon}
+                  onChange={(e) => setForm({ ...form, icon: e.target.value })}
+                  className={`${field} text-center text-xl px-1`}
+                  maxLength={4}
+                />
+              </label>
+              <label className="flex-1 min-w-0 space-y-1.5">
+                <span className={labelText}>ชื่อหมวดหมู่</span>
+                <input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="เช่น สุขภาพและความงาม"
+                  className={field}
+                  required
+                />
+              </label>
+            </div>
+
+            {!editingId && (
+              <label className="block space-y-1.5">
+                <span className={labelText}>อยู่ใต้หมวดหมู่</span>
+                <select
+                  value={form.parent_id}
+                  onChange={(e) => setForm({ ...form, parent_id: e.target.value })}
+                  className={field}
                 >
-                  <Trash2 size={16} />
-                </button>
-              </li>
-            ))}
-        </ul>
+                  <option value="">— เป็นหมวดหมู่หลัก —</option>
+                  {parents.map((parent) => (
+                    <option key={parent.id} value={parent.id}>
+                      {parent.icon} {parent.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-xs text-muted leading-relaxed">
+                  หมวดย่อยรวมยอดขึ้นหมวดแม่เวลาตัดงบ — เปลี่ยนหมวดแม่ทีหลังไม่ได้
+                </span>
+              </label>
+            )}
+
+            <div className="flex gap-2.5 bg-surface-soft rounded-[10px] px-3 py-2.5 text-[13px] text-ink-soft leading-relaxed">
+              <Info size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>ชื่อนี้ไปอยู่ใน system prompt ทันที ใช้คำที่ผู้ใช้พิมพ์จริง เช่น "ค่าเดินทาง"</span>
+            </div>
+
+            <button type="submit" className={`${btn.primary} w-full`}>
+              {editingId ? "บันทึกการแก้ไข" : "เพิ่มหมวดหมู่"}
+            </button>
+          </form>
+        </Card>
       </div>
     </div>
   );

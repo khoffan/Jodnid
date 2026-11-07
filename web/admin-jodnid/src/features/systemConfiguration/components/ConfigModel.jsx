@@ -1,6 +1,7 @@
 import { Save, Info, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import Switch from "../../../common/components/Switch";
+import { Alert } from "../../../common/components/ui";
 
 export const ConfigModal = ({
   isOpen,
@@ -12,6 +13,8 @@ export const ConfigModal = ({
   const [localValue, setLocalValue] = useState("");
   const [localDesc, setLocalDesc] = useState("");
   const [useTextArea, setUseTextArea] = useState(false);
+  // ข้อความ error จาก backend — แสดงใน modal ค่าที่แก้จะได้ไม่หาย
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
     if (selectedConfig) {
@@ -21,6 +24,7 @@ export const ConfigModal = ({
       setLocalDesc(selectedConfig.description || "");
       // ตั้งใหม่ทุกครั้งที่เปิด config อื่น (value อาจเป็น null)
       setUseTextArea((selectedConfig.value || "").includes("\n"));
+      setSaveError("");
     }
   }, [selectedConfig]);
 
@@ -29,6 +33,7 @@ export const ConfigModal = ({
   const close = () => onOpenChange(false);
 
   const handleSave = async () => {
+    setSaveError("");
     const result = await onSave({
       ...selectedConfig,
       name: localName,
@@ -36,6 +41,7 @@ export const ConfigModal = ({
       description: localDesc,
     });
     if (result?.success) close();
+    else setSaveError(result?.error || "บันทึกไม่สำเร็จ");
   };
 
   const isBoolean = selectedConfig?.value_type === "boolean";
@@ -46,25 +52,25 @@ export const ConfigModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-night/50 p-4">
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md flex flex-col overflow-hidden"
+        className="bg-white rounded-[14px] shadow-xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line-soft">
           <div>
-            <div className="flex items-center gap-2 text-blue-500">
+            <div className="flex items-center gap-2 text-brand">
               <Info size={18} />
-              <h2 className="font-bold text-lg text-gray-800">
+              <h2 className="font-semibold text-lg text-ink">
                 แก้ไขการตั้งค่า
               </h2>
             </div>
-            <p className="text-xs text-gray-400 mt-1">{selectedConfig?.name}</p>
+            <p className="text-xs text-muted mt-1">{selectedConfig?.name}</p>
           </div>
           <button
             onClick={close}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors self-start"
+            className="p-2 text-muted hover:text-ink hover:bg-line-soft rounded-lg transition-colors self-start"
           >
             <X size={20} />
           </button>
@@ -73,40 +79,40 @@ export const ConfigModal = ({
         <div className="p-6 space-y-5">
           {/* เปิดการแก้ไข name */}
           <div>
-            <label className="text-sm font-medium text-gray-700">Name</label>
+            <label className="text-xs font-medium text-muted">Name</label>
             <input
               type="text"
-              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+              className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
               placeholder="กรอกชื่อการตั้งค่า..."
               value={localName}
               onChange={(e) => setLocalName(e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <label className="text-sm font-medium text-gray-700">
+            <label className="text-xs font-medium text-muted">
               System Key
             </label>
             <input
               type="text"
               readOnly
-              className="w-full px-3 py-2 bg-gray-100 border border-gray-200 rounded-lg text-red-500 font-mono text-sm cursor-not-allowed"
+              className="w-full px-3 py-2.5 bg-surface-soft border border-line rounded-[10px] text-ink-soft font-mono text-sm cursor-not-allowed"
               value={selectedConfig?.key || ""}
             />
           </div>
 
           {isBoolean ? (
-            <div className="flex justify-between items-center p-4 bg-gray-50 rounded-xl border border-gray-100">
+            <div className="flex justify-between items-center p-4 bg-surface-soft rounded-xl border border-line">
               <div className="flex flex-col">
-                <span className="text-sm font-medium text-gray-800">
+                <span className="text-sm font-medium text-ink">
                   สถานะการใช้งาน
                 </span>
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-muted">
                   เปิดหรือปิดฟีเจอร์นี้ในระบบ
                 </span>
               </div>
               <button
                 type="button"
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${isEnabled ? "bg-green-500" : "bg-gray-300"}`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand/40 focus:ring-offset-2 ${isEnabled ? "bg-brand" : "bg-[#c5ccc6]"}`}
                 onClick={toggleBoolean}
               >
                 <span
@@ -117,7 +123,7 @@ export const ConfigModal = ({
           ) : (
             <div className="space-y-1">
               <div className="flex items-center gap-3">
-                <label className="text-sm font-medium text-gray-700">
+                <label className="text-xs font-medium text-muted">
                   Value
                 </label>
                 <Switch
@@ -127,7 +133,7 @@ export const ConfigModal = ({
               </div>
               {useTextArea ? (
                 <textarea
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
                   placeholder="กรอกค่าการตั้งค่า..."
                   value={localValue}
                   onChange={(e) => setLocalValue(e.target.value)}
@@ -135,7 +141,7 @@ export const ConfigModal = ({
               ) : (
                 <input
                   type="text"
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
                   placeholder="กรอกค่าการตั้งค่า..."
                   value={localValue}
                   onChange={(e) => setLocalValue(e.target.value)}
@@ -145,11 +151,11 @@ export const ConfigModal = ({
           )}
 
           <div className="space-y-1">
-            <label className="text-sm font-medium text-gray-700">
+            <label className="text-xs font-medium text-muted">
               Description
             </label>
             <textarea
-              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm min-h-[80px]"
+              className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition min-h-[80px]"
               placeholder="อธิบายว่า Config นี้ใช้ทำอะไร..."
               value={localDesc}
               onChange={(e) => setLocalDesc(e.target.value)}
@@ -157,16 +163,22 @@ export const ConfigModal = ({
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50/50">
+        {saveError && (
+          <div className="px-6 pb-4">
+            <Alert title="บันทึกไม่สำเร็จ">{saveError}</Alert>
+          </div>
+        )}
+
+        <div className="px-6 py-4 border-t border-line-soft flex justify-end gap-2">
           <button
             onClick={close}
-            className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+            className="h-11 px-4 font-medium text-ink-soft hover:bg-line-soft rounded-[10px] transition-colors"
           >
             ยกเลิก
           </button>
           <button
             onClick={handleSave}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-lg shadow-md shadow-blue-500/30 transition-colors"
+            className="flex items-center gap-2 h-11 px-4 font-semibold text-white bg-brand hover:bg-brand-hover rounded-[10px] transition-colors"
           >
             <Save size={16} />
             บันทึกการเปลี่ยนแปลง

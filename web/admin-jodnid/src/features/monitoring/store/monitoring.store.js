@@ -24,6 +24,19 @@ const useMonitoringStore = create((set, get) => ({
     }
   },
 
+  // error ล่าสุดสำหรับหน้า Overview — แยก state จาก logs เพื่อไม่ไปทับ filter ของหน้า Logs
+  recentErrors: [],
+  fetchRecentErrors: async (limit = 5) => {
+    try {
+      const response = await api.get("/api/administrator/logs", {
+        params: { level: "ERROR", limit, offset: 0 },
+      });
+      set({ recentErrors: response.data.data.items });
+    } catch {
+      set({ recentErrors: [] });
+    }
+  },
+
   setFilter: (patch) => {
     set({ filters: { ...get().filters, ...patch } });
     get().fetchLogs(0);

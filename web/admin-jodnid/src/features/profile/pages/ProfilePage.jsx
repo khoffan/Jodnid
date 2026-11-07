@@ -1,13 +1,17 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { updatePassword, updateProfile } from "firebase/auth";
 import { auth } from "../../../common/firebase/firebase_config"; // ปรับ path ตามไฟล์ firebase config ของคุณ
 import useAuthStore from "../../authentication/store/auth.store";
 import api, { errorMessage } from "../../../common/lib/api";
-import { User, Lock, Phone, Edit3, Save, X } from "lucide-react";
+import { Lock, LogOut, Pencil, Save } from "lucide-react";
+import { Alert, Card, PageHeader } from "../../../common/components/ui";
+import { btn, field, labelText } from "../../../common/lib/classes";
 
 export default function ProfilePage() {
   // user คือแถว Administrator จาก backend (name / phone / email)
-  const { user, setUser } = useAuthStore();
+  const { user, setUser, signOut } = useAuthStore();
+  const navigate = useNavigate();
 
   // State สำหรับโหมดและข้อมูล
   const [isEditing, setIsEditing] = useState(false);
@@ -20,6 +24,20 @@ export default function ProfilePage() {
 
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({ type: "", msg: "" });
+
+  const passwordMismatch =
+    formData.confirmPassword !== "" && formData.newPassword !== formData.confirmPassword;
+
+  const cancelEdit = () => {
+    setIsEditing(false);
+    setStatus({ type: "", msg: "" });
+    setFormData({
+      fullName: user?.name || "",
+      phone: user?.phone || "",
+      newPassword: "",
+      confirmPassword: "",
+    });
+  };
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -61,134 +79,146 @@ export default function ProfilePage() {
     }
   };
 
+  const handleLogout = () => {
+    signOut();
+    navigate("/", { replace: true });
+  };
+
+  const displayName = user?.name || user?.email?.split("@")[0] || "admin";
+
   return (
-    <div className="max-w-3xl mx-auto py-10 px-4">
-      <div className="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 overflow-hidden">
-        {/* Header Section */}
-        <div className="p-8 border-b border-gray-50 flex justify-between items-center bg-gray-50/50">
-          <div className="flex items-center gap-5">
-            <div className="w-16 h-16 bg-indigo-600 rounded-3xl flex items-center justify-center text-white text-2xl font-bold shadow-lg">
-              {user?.email?.charAt(0).toUpperCase()}
+    <div className="px-4 sm:px-8 py-7 max-w-[760px] space-y-5">
+      <PageHeader title="Profile" subtitle="บัญชี admin ของคุณ" />
+
+      {status.msg && (
+        <Alert
+          tone={status.type === "success" ? "success" : "error"}
+          onClose={() => setStatus({ type: "", msg: "" })}
+        >
+          {status.msg}
+        </Alert>
+      )}
+
+      <Card className="overflow-hidden">
+        <form onSubmit={handleUpdateProfile}>
+          <div className="flex flex-wrap gap-4 items-center justify-between px-5 py-5 border-b border-line-soft">
+            <div className="flex gap-3.5 items-center min-w-0">
+              <div className="w-14 h-14 rounded-full bg-brand-soft text-brand font-bold text-[22px] flex items-center justify-center shrink-0">
+                {displayName.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-lg font-semibold truncate">{displayName}</h2>
+                {user?.role && (
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-green-50 text-green-800">
+                    ROLE · {user.role}
+                  </span>
+                )}
+              </div>
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900">
-                โปรไฟล์ผู้ใช้งาน
-              </h1>
-              <p className="text-sm text-gray-500">{user?.email}</p>
-            </div>
+            {!isEditing && (
+              <button type="button" onClick={() => setIsEditing(true)} className={btn.secondary}>
+                <Pencil size={15} /> Edit profile
+              </button>
+            )}
           </div>
 
-          <button
-            onClick={() => setIsEditing(!isEditing)}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold transition-all ${
-              isEditing
-                ? "bg-gray-200 text-gray-600"
-                : "bg-indigo-50 text-indigo-600 hover:bg-indigo-100"
-            }`}
-          >
-            {isEditing ? (
-              <>
-                <X size={18} /> ยกเลิก
-              </>
-            ) : (
-              <>
-                <Edit3 size={18} /> แก้ไขโปรไฟล์
-              </>
-            )}
-          </button>
-        </div>
-
-        <form onSubmit={handleUpdateProfile} className="p-8 space-y-8">
-          {/* ข้อมูลทั่วไป */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase ml-1 flex items-center gap-2">
-                <User size={14} /> Full Name
-              </label>
+          <div className="px-5 py-5 grid gap-4 grid-cols-1 md:grid-cols-2">
+            <label className="space-y-1.5 md:col-span-2">
+              <span className={labelText}>Email</span>
+              <input type="email" value={user?.email ?? ""} disabled className={field} />
+              <span className="block text-xs text-muted">เปลี่ยนอีเมลได้ที่ Firebase console เท่านั้น</span>
+            </label>
+            <label className="space-y-1.5">
+              <span className={labelText}>Full name</span>
               <input
                 disabled={!isEditing}
                 type="text"
                 value={formData.fullName}
-                onChange={(e) =>
-                  setFormData({ ...formData, fullName: e.target.value })
-                }
-                className="w-full px-5 py-3.5 bg-gray-50 border-transparent rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 transition-all outline-none disabled:opacity-60"
+                onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                className={field}
                 placeholder="กรุณากรอกชื่อ-นามสกุล"
               />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-gray-400 uppercase ml-1 flex items-center gap-2">
-                <Phone size={14} /> Phone Number
-              </label>
+            </label>
+            <label className="space-y-1.5">
+              <span className={labelText}>Phone</span>
               <input
                 disabled={!isEditing}
                 type="tel"
                 value={formData.phone}
-                onChange={(e) =>
-                  setFormData({ ...formData, phone: e.target.value })
-                }
-                className="w-full px-5 py-3.5 bg-gray-50 border-transparent rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 transition-all outline-none disabled:opacity-60"
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                className={field}
                 placeholder="08X-XXX-XXXX"
               />
-            </div>
+            </label>
           </div>
 
           {/* ส่วนเปลี่ยนรหัสผ่าน (จะแสดงเมื่ออยู่ในโหมดแก้ไขเท่านั้น) */}
           {isEditing && (
-            <div className="pt-6 border-t border-gray-100 space-y-6">
-              <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                <Lock size={16} /> เปลี่ยนรหัสผ่าน (ระบุหากต้องการเปลี่ยน)
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <input
-                  type="password"
-                  placeholder="รหัสผ่านใหม่"
-                  value={formData.newPassword}
-                  onChange={(e) =>
-                    setFormData({ ...formData, newPassword: e.target.value })
-                  }
-                  className="w-full px-5 py-3.5 bg-gray-50 border-transparent rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 transition-all outline-none"
-                />
-                <input
-                  type="password"
-                  placeholder="ยืนยันรหัสผ่านใหม่"
-                  value={formData.confirmPassword}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      confirmPassword: e.target.value,
-                    })
-                  }
-                  className="w-full px-5 py-3.5 bg-gray-50 border-transparent rounded-2xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 transition-all outline-none"
-                />
+            <div className="px-5 pb-5 space-y-4">
+              <div className="pt-5 border-t border-line-soft space-y-0.5">
+                <p className="font-semibold flex items-center gap-2">
+                  <Lock size={16} /> Change password
+                </p>
+                <p className="text-[13px] text-muted">เว้นว่างไว้ถ้าไม่ต้องการเปลี่ยน</p>
+              </div>
+              <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className={labelText}>New password</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={formData.newPassword}
+                    onChange={(e) => setFormData({ ...formData, newPassword: e.target.value })}
+                    className={field}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className={labelText}>Confirm password</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    aria-invalid={passwordMismatch}
+                    value={formData.confirmPassword}
+                    onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+                    className={`${field} ${passwordMismatch ? "border-red-600" : ""}`}
+                  />
+                  {passwordMismatch && (
+                    <span className="block text-xs text-red-700">รหัสผ่านไม่ตรงกัน</span>
+                  )}
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2.5 justify-end">
+                <button type="button" onClick={cancelEdit} className={btn.secondary}>
+                  Cancel
+                </button>
+                <button disabled={loading || passwordMismatch} type="submit" className={btn.primary}>
+                  <Save size={16} /> {loading ? "กำลังบันทึก..." : "Save changes"}
+                </button>
               </div>
             </div>
           )}
-
-          {/* Status Message */}
-          {status.msg && (
-            <div
-              className={`p-4 rounded-2xl text-sm font-medium ${status.type === "success" ? "bg-green-50 text-green-600" : "bg-red-50 text-red-600"}`}
-            >
-              {status.msg}
-            </div>
-          )}
-
-          {/* Action Buttons */}
-          {isEditing && (
-            <div className="flex justify-end pt-4">
-              <button
-                disabled={loading}
-                type="submit"
-                className="flex items-center gap-2 px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold shadow-lg shadow-indigo-100 transition-all disabled:bg-gray-300"
-              >
-                <Save size={18} /> {loading ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
-              </button>
-            </div>
-          )}
         </form>
-      </div>
+      </Card>
+
+      <Card className="px-5 py-5 space-y-3.5">
+        <h2 className="text-base font-semibold">Access</h2>
+        <p className="flex gap-3 items-start text-ink-soft leading-relaxed">
+          <Lock size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            สิทธิ์ admin ตรวจกับตาราง Administrator ทุกครั้งที่เข้าสู่ระบบ — การเพิ่ม admin ทำได้ผ่าน{" "}
+            <code className="font-mono text-[13px] bg-canvas px-1.5 py-0.5 rounded">
+              scripts/seed_admin.py
+            </code>{" "}
+            เท่านั้น
+          </span>
+        </p>
+        <div className="flex flex-wrap justify-between items-center gap-3 pt-3.5 border-t border-line-soft">
+          <span className="text-ink-soft">ออกจากระบบบนเครื่องนี้</span>
+          <button type="button" onClick={handleLogout} className={btn.danger}>
+            <LogOut size={16} /> Sign out
+          </button>
+        </div>
+      </Card>
     </div>
   );
 }

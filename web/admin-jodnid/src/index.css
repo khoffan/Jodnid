@@ -1,1 +1,34 @@
 @import "tailwindcss";
+
+/* โทนของ admin console — เขียวจากโลโก้บนพื้นเทาอมเขียว, แถบข้างสีเข้มแยกจากหน้าฝั่งผู้ใช้ */
+@theme {
+  --font-sans: "Inter", "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #f4f5f2;
+  --color-ink: #14201a;
+  --color-ink-soft: #3f4a43;
+  --color-muted: #56635a;
+  --color-line: #e2e6e0;
+  --color-line-soft: #eef1ec;
+  --color-field: #dde2dc;
+  --color-surface-soft: #f7f8f6;
+
+  --color-brand: #15803d;
+  --color-brand-hover: #0f5f2d;
+  --color-brand-bright: #22c55e;
+  --color-brand-soft: #eef7f0;
+
+  --color-night: #0f1a14;
+  --color-night-hover: #1f3127;
+  --color-night-line: #22352a;
+  --color-night-text: #c9d4cc;
+  --color-night-muted: #8fa396;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}

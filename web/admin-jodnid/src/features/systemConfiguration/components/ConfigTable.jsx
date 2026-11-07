@@ -1,4 +1,4 @@
-import { Edit3 } from "lucide-react";
+import { EmptyRow, Toggle } from "../../../common/components/ui";
 
 // ค่า boolean ใน DB อาจเป็น "True" (backend อ่านแบบไม่สนตัวพิมพ์) — แสดงให้ตรงกับที่ระบบใช้จริง
 const isTrue = (value) => String(value).toLowerCase() === "true";
@@ -12,94 +12,69 @@ export const ConfigTable = ({ configs, onEdit, onToggle }) => {
   };
 
   if (!configs || configs.length === 0) {
-    return (
-      <div className="py-8 text-center text-gray-500">
-        ไม่พบข้อมูลการตั้งค่า
-      </div>
-    );
+    return <EmptyRow>ไม่พบข้อมูลการตั้งค่า</EmptyRow>;
   }
 
   return (
-    <div className="w-full overflow-x-auto rounded-xl">
-      <table className="w-full text-left border-collapse">
+    <div className="w-full overflow-x-auto">
+      <table className="w-full min-w-[760px] text-left border-collapse">
         <thead>
-          <tr className="bg-gray-50 border-b border-gray-100">
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">
-              CONFIGURATION
-            </th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">
-              VALUE
-            </th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider">
-              DESCRIPTION
-            </th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider text-center">
-              ACTIONS
+          <tr className="bg-surface-soft text-muted text-xs">
+            <th className="px-5 py-2.5 font-medium">Config</th>
+            <th className="px-3 py-2.5 font-medium">Value</th>
+            <th className="px-3 py-2.5 font-medium">Type</th>
+            <th className="px-3 py-2.5 font-medium">Description</th>
+            <th className="px-5 py-2.5 font-medium text-right">
+              <span className="sr-only">Actions</span>
             </th>
           </tr>
         </thead>
-        <tbody className="bg-white divide-y divide-gray-50">
+        <tbody>
           {configs.map((config) => (
-            <tr
-              key={config.key}
-              className="hover:bg-gray-50/50 transition-colors"
-            >
-              <td className="px-6 py-4 whitespace-nowrap">
-                <div className="flex flex-col">
-                  <p className="text-sm font-bold text-gray-800">
-                    {config.name}
-                  </p>
-                  <p className="text-xs text-gray-400 font-mono tracking-tighter">
-                    {config.key}
-                  </p>
-                </div>
+            <tr key={config.key} className="border-t border-line-soft hover:bg-surface-soft/60">
+              <td className="px-5 py-3 whitespace-nowrap">
+                <p className="font-medium">{config.name}</p>
+                <p className="font-mono text-xs text-muted">{config.key}</p>
               </td>
-              <td className="px-6 py-4">
+              <td className="px-3 py-3">
                 {config.value_type === "boolean" ? (
-                  <div className="flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => handleToggle(config)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        isTrue(config.value) ? "bg-blue-600" : "bg-gray-200"
-                      }`}
-                      role="switch"
-                      aria-checked={isTrue(config.value)}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                          isTrue(config.value)
-                            ? "translate-x-5"
-                            : "translate-x-0"
-                        }`}
-                      />
-                    </button>
+                  <div className="flex items-center gap-2.5">
+                    <Toggle
+                      checked={isTrue(config.value)}
+                      label={config.name || config.key}
+                      onChange={() => handleToggle(config)}
+                    />
                     <span
-                      className={`ml-3 text-xs font-medium ${isTrue(config.value) ? "text-blue-600" : "text-gray-400"}`}
+                      className={`text-xs font-medium ${isTrue(config.value) ? "text-brand" : "text-muted"}`}
                     >
                       {isTrue(config.value) ? "Enabled" : "Disabled"}
                     </span>
                   </div>
                 ) : (
-                  <div className="inline-block px-2.5 py-1 rounded-md bg-gray-50 border border-gray-200 shadow-sm">
-                    <code className="text-xs font-mono text-gray-600">
-                      {config.value}
-                    </code>
-                  </div>
+                  <code
+                    className="block max-w-64 truncate font-mono text-[13px] text-ink-soft"
+                    title={config.value}
+                  >
+                    {config.value}
+                  </code>
                 )}
               </td>
-              <td className="px-6 py-4 text-sm text-gray-500 max-w-xs truncate">
+              <td className="px-3 py-3">
+                <span className="text-xs font-medium text-ink-soft bg-line-soft px-2 py-0.5 rounded-md">
+                  {config.value_type}
+                </span>
+              </td>
+              <td className="px-3 py-3 text-muted max-w-xs truncate" title={config.description}>
                 {config.description}
               </td>
-              <td className="px-6 py-4 whitespace-nowrap text-center">
+              <td className="px-5 py-2 text-right whitespace-nowrap">
                 <button
                   type="button"
-                  title="แก้ไขการตั้งค่า"
                   onClick={() => onEdit(config)}
-                  className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors focus:outline-none"
+                  aria-label={`Edit ${config.key}`}
+                  className="h-9 px-3 rounded-lg border border-field bg-white hover:bg-surface-soft"
                 >
-                  <Edit3 size={18} />
+                  Edit
                 </button>
               </td>
             </tr>

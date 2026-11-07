@@ -12,6 +12,18 @@
 
 ---
 
+## 2026-11-07 14:10 (+07) — `feature/admin-redesign` หน้าตาใหม่ของ admin console
+
+- แถบเมนูด้านข้างแทน navbar, Overview เป็นหน้าแรก (`/`), Configs ย้ายไป `/configs`,
+  `/dashboard` และ path ที่ไม่รู้จัก redirect ไป `/`
+- เลิกใช้ `alert()` / `confirm()` ใน admin ทั้งหมด — error จาก backend แสดงเป็นแถบในหน้า/ใน modal
+- `npm run lint` / `npm run build` ของ admin console ผ่าน
+- `python scripts/verify_pipeline.py` → **54/54** (ไม่ได้แตะ backend)
+- ยังไม่ได้ตรวจ: เปิดในเบราว์เซอร์จริงหลัง login Firebase, กดสวิตช์/ลบหมวดหมู่/ซ่อมยอดงบกับ backend จริง,
+  เลย์เอาต์จอมือถือ
+
+---
+
 ## 2026-10-11 (+07) — `hotfix/receipt-discount` ดักข้อความที่ไม่มีรายการยอด > 0
 
 - `handle_text_message`: ถ้าหลัง `select_billable_items` ไม่เหลือรายการ (ยอด 0 / ติดลบตัวเดียว / AI สกัดไม่ได้)

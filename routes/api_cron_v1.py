@@ -4,12 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from sqlmodel import Session
 
+from ai.text_nlp import generate_monthly_insight
 from core.config_settings import settings
 from helper.logger import JodNidLogger
 
 # function
 from helper.utils import LineUtils, Utilities
-from model.db import DBManagerBudget, DBManagerDashboard
+from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast
 from model.models import get_session
 
 header_scheme = APIKeyHeader(name="X-Cron-Token", auto_error=False)
@@ -47,6 +48,27 @@ class CronAPis:
             logger.info(module="cron_sync_budgets", message=f"sync budgets: {result}")
             return {"success": True, "data": result}
 
+        # เตือนหมวดที่คาดว่าจะเกินงบก่อนสิ้นเดือน
+        # แนะนำตั้งสัปดาห์ละครั้ง + ช่วงวันที่ 20 — รันทุกวันจะเตือนซ้ำทุกวัน
+        @router.post("/budget-forecast")
+        def budget_forecast(db: Session = Depends(get_session)):
+            now = datetime.now()
+            user_ids = DBManagerForecast.get_users_with_budget(db, now.month, now.year)
+            warned = []
+            for user_id in user_ids:
+                forecast = DBManagerForecast.get_month_forecast(db, user_id, now=now)
+                text = LineUtils.create_forecast_text(forecast, only_risky=True)
+                if text and LineUtils.send_push_notification(
+                    user_id, content=text, alt_text="⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน"
+                ):
+                    warned.append(user_id)
+            logger.info(
+                module="cron_budget_forecast",
+                message=f"budget forecast: warned {len(warned)}/{len(user_ids)} users",
+                payload={"warned": warned},
+            )
+            return {"success": True, "data": {"users": len(user_ids), "warned": len(warned)}}
+
         # cron job service
         @router.post("/remind-to-record")
         async def remind_logic(db: Session = Depends(get_session)):
@@ -82,9 +104,11 @@ class CronAPis:
 
         # --- เส้นที่ 3: สรุปรายเดือน (Run ทุกสิ้นเดือน หรือตามสั่ง) ---
         @router.post("/summary-monthly")
-        async def monthly_summary(db: Session = Depends(get_session)):
+        # def ธรรมดา → รันใน threadpool เพราะเรียก LLM ทีละคน (sync) จะได้ไม่บล็อก event loop
+        def monthly_summary(db: Session = Depends(get_session)):
             all_users = Utilities.get_all_users(db)
             processed_count = 0
+            now = datetime.now()
 
             for user in all_users:
                 user_id = user.line_user_id
@@ -110,6 +134,25 @@ class CronAPis:
                         user_id, content=flex_content, alt_text="สรุปยอดรายเดือน"
                     )
                     processed_count += 1
+
+                    # คำแนะนำจาก AI เป็นของเสริม — เรียกไม่สำเร็จก็ข้าม
+                    # ไม่กระทบ Flex สรุปที่ส่งไปแล้ว
+                    stats = DBManagerForecast.get_month_insight_stats(
+                        db, user_id, now.month, now.year
+                    )
+                    insight = generate_monthly_insight(settings.TYPHOON_API_KEY, stats)
+                    if insight:
+                        LineUtils.send_push_notification(
+                            user_id,
+                            content=f"💡 จดนิดชวนดูเดือนนี้\n\n{insight}",
+                            alt_text="คำแนะนำประจำเดือน",
+                        )
+                    else:
+                        logger.error(
+                            module="cron_monthly_insight",
+                            message="generate_monthly_insight returned nothing",
+                            user_id=user_id,
+                        )
                     logger.info(
                         module="cron",
                         message=f"Monthly summary cron job completed: {processed_count}/{len(all_users)} users notified",

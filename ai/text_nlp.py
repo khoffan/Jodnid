@@ -114,3 +114,37 @@ def is_transaction_message(api_key: str, user_prompt: str) -> bool:
     except Exception as e:
         print(f"Validation Error: {e}")
         return True  # Fallback เป็น True เพื่อให้ไปเช็คต่อที่ตัวหลักหาก AI ตัวเล็กพัง
+
+
+def generate_monthly_insight(api_key: str, stats: Dict[str, Any]) -> str | None:
+    """
+    ให้ LLM เรียบเรียงคำแนะนำสั้นๆ จากตัวเลขสรุปของเดือน (`DBManagerForecast.get_month_insight_stats`)
+    ตัวเลขทุกตัวคำนวณมาแล้ว LLM ห้ามคิดเลขเอง คืน None ถ้าเรียกไม่สำเร็จ (ผู้เรียกข้ามไปได้เลย)
+    """
+    system_prompt = (
+        "คุณคือ 'จดนิด' ผู้ช่วยการเงินส่วนตัวที่เป็นกันเอง เขียนสรุปการใช้เงินของเดือนจากข้อมูล JSON ที่ได้รับ\n\n"
+        "⚠️ กฎ:\n"
+        "1. ใช้เฉพาะตัวเลขที่อยู่ใน JSON ห้ามคำนวณหรือประมาณตัวเลขใหม่เอง ห้ามแต่งข้อมูลที่ไม่มี\n"
+        "2. ตอบเป็นภาษาไทย 3-5 บรรทัด แต่ละบรรทัดขึ้นต้นด้วย emoji หนึ่งตัว ไม่ใช้ markdown\n"
+        "3. บรรทัดแรกเทียบยอดรวมกับเดือนก่อน (last_month_total) หรือกับงบ (total_budget) ถ้ามี\n"
+        "4. ชี้รายการที่ซื้อซ้ำบ่อย (top_repeated) หรือหมวดที่เกินงบ แล้วให้คำแนะนำที่ทำได้จริง 1-2 ข้อ\n"
+        "5. น้ำเสียงให้กำลังใจ ไม่ตำหนิ หน่วยเงินคือ บาท ใช้คำลงท้าย 'ครับ' เท่านั้น\n"
+        "6. ผู้ใช้จดรายจ่ายอยู่แล้วทุกวัน ห้ามแนะนำให้เริ่มจดหรือจดให้ละเอียดขึ้น\n"
+    )
+
+    try:
+        client = OpenAI(api_key=api_key, base_url="https://api.opentyphoon.ai/v1")
+        response = client.chat.completions.create(
+            model="typhoon-v2.5-30b-a3b-instruct",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(stats, ensure_ascii=False)},
+            ],
+            temperature=0.3,
+            max_tokens=600,
+        )
+        content = (response.choices[0].message.content or "").strip()
+        return content or None
+    except Exception:
+        # ผู้เรียก log เองเมื่อได้ None (โมดูลนี้ไม่มี logger และห้ามเพิ่ม print)
+        return None

@@ -722,6 +722,51 @@ class LineUtils:
             },
         }
 
+    @staticmethod
+    def create_forecast_text(forecast: dict, only_risky: bool = False) -> Optional[str]:
+        """
+        ข้อความคาดยอดสิ้นเดือนจากผล `DBManagerForecast.get_month_forecast`
+        only_risky=True (ใช้กับ cron) → แสดงเฉพาะหมวดที่เกิน/คาดว่าจะเกิน และคืน None ถ้าไม่มี
+        """
+        risky = [c for c in forecast["categories"] if c["status"] in ("over", "at_risk")]
+        shown = risky if only_risky else [
+            c for c in forecast["categories"] if c["spent"] or c["budget"]
+        ]
+        if not shown or (only_risky and not risky):
+            return None
+
+        days_left = forecast["days_left"]
+        if risky:
+            header = "⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน"
+        else:
+            header = "🔮 คาดการณ์ยอดสิ้นเดือน"
+        lines = [header, f"(เหลืออีก {days_left} วัน)" if days_left else "(วันสุดท้ายของเดือน)"]
+
+        for c in shown:
+            lines.append("")
+            lines.append(f"{c['icon']} {c['name']}")
+            budget_part = f" / งบ {c['budget']:,.0f}" if c["budget"] else ""
+            lines.append(f"ใช้ไป {c['spent']:,.0f}{budget_part} บาท")
+            if c["status"] == "over":
+                lines.append(f"🚨 เกินงบแล้ว {c['spent'] - c['budget']:,.0f} บาท")
+            elif days_left:
+                lines.append(f"→ คาดว่าสิ้นเดือน ~{c['projected']:,.0f} บาท")
+                if c["status"] == "at_risk":
+                    cut = (c["projected"] - c["budget"]) / days_left
+                    lines.append(f"💡 ลดลงวันละ ~{cut:,.0f} บาท จะอยู่ในงบ")
+
+        if not only_risky:
+            lines.append("")
+            budget_part = (
+                f" (งบรวม {forecast['total_budget']:,.0f})" if forecast["total_budget"] else ""
+            )
+            lines.append(f"📊 รวมคาดว่า ~{forecast['total_projected']:,.0f} บาท{budget_part}")
+            lines.append(
+                f"ℹ️ คิดจากอัตราใช้จ่าย {forecast['rate_days']} วันล่าสุด "
+                "ไม่นับรายการก้อนใหญ่ตั้งแต่ 1,000 บาท"
+            )
+        return "\n".join(lines)
+
     # 2. ฟังก์ชันส่ง (เน้นเรื่องการสื่อสาร)
     @staticmethod
     def send_line_reply_v3(

@@ -13,6 +13,9 @@ const localDate = (offsetDays = 0) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+// จอสัมผัสไม่มี Shift+Enter → ให้ Enter ขึ้นบรรทัดใหม่ แล้วกดปุ่มบันทึกแทน
+const isTouch = window.matchMedia("(pointer: coarse)").matches;
+
 const money = (value) => value.toLocaleString("th-TH", { minimumFractionDigits: 2 });
 
 // ปุ่มเลือกแบบเม็ดยา (หมวด / วันที่) — สูง ≥ 44px ให้กดด้วยนิ้วได้
@@ -36,7 +39,7 @@ const toPayload = (item) => ({
 
 export default function AddTransactionPage() {
   const navigate = useNavigate();
-  const { createTransaction, undoTransaction } = useWebTransaction();
+  const { createTransaction, parseQuickText, undoTransaction } = useWebTransaction();
   const amountRef = useRef(null);
   const toastTimer = useRef(null);
   const [categories, setCategories] = useState([]);
@@ -123,23 +126,45 @@ export default function AddTransactionPage() {
 
   const handleQuickSubmit = async (e) => {
     e?.preventDefault();
-    const { items, invalid } = parseQuickLines(quickText);
-    if (invalid.length > 0 || items.length === 0) {
-      setPageError(
-        invalid.length > 0
-          ? `อ่านไม่ออก: "${invalid.join('", "')}" — พิมพ์แบบ "ค่าข้าว 60"`
-          : 'พิมพ์แบบ "ค่าข้าว 60" ได้หลายบรรทัด',
-      );
-      return;
+    if (isLoading) return;
+    setPageError("");
+    const lines = quickText.split("\n").map((l) => l.trim()).filter(Boolean);
+    const expenseText = lines.filter((l) => !l.startsWith("+")).join("\n");
+    const local = parseQuickLines(quickText);
+    const withGuess = (i) => ({ ...i, category: guessCategory(i.note) || "อื่นๆ", date: localDate(0) });
+
+    let items = null;
+    // ชื่อที่เคยจดทั้งหมด → ใช้ผลแยกในเครื่องเลย (เหมือนด่าน regex ของ LINE) ไม่งั้นให้ LLM แยก + เลือกหมวด
+    // LLM รู้จักแค่รายจ่าย → บรรทัด "+" (รายรับ) แยกในเครื่องเสมอ
+    const allKnown =
+      local.invalid.length === 0 &&
+      local.items.every((i) => i.type === "income" || guessCategory(i.note));
+    if (expenseText && !allKnown) {
+      setIsLoading(true);
+      const ai = await parseQuickText(expenseText);
+      setIsLoading(false);
+      const income = parseQuickLines(lines.filter((l) => l.startsWith("+")).join("\n"));
+      if (ai.success && ai.items.length > 0 && income.invalid.length === 0) {
+        items = [
+          ...ai.items.map((i) => ({ ...i, type: "expense", date: localDate(0) })),
+          ...income.items.map(withGuess),
+        ];
+      }
+      // LLM ล่มแต่แยกในเครื่องได้ → บันทึกไปก่อน หมวดที่เดาไม่ได้เป็น "อื่นๆ"
     }
-    const withDefaults = items.map((i) => ({
-      ...i,
-      // ไม่เคยจดชื่อนี้ → "อื่นๆ" (backend ก็ใช้หมวดนี้เมื่อหาไม่เจอ)
-      category: guessCategory(i.note) || "อื่นๆ",
-      date: localDate(0),
-    }));
+    if (!items) {
+      if (local.invalid.length > 0 || local.items.length === 0) {
+        setPageError(
+          local.invalid.length > 0
+            ? `อ่านไม่ออก: "${local.invalid.join('", "')}" — พิมพ์แบบ "ค่าข้าว 60"`
+            : 'พิมพ์แบบ "ค่าข้าว 60" ได้หลายบรรทัด',
+        );
+        return;
+      }
+      items = local.items.map(withGuess);
+    }
     const label = items.length === 1 ? `"${items[0].note}"` : `${items.length} รายการ`;
-    if (await save(withDefaults, label)) setQuickText("");
+    if (await save(items, label)) setQuickText("");
   };
 
   const handleFormSubmit = async (e) => {
@@ -183,13 +208,13 @@ export default function AddTransactionPage() {
               onChange={(e) => setQuickText(e.target.value)}
               onKeyDown={(e) => {
                 // Enter = บันทึก, Shift+Enter = ขึ้นบรรทัดใหม่
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (!isTouch && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   handleQuickSubmit();
                 }
               }}
               placeholder="ค่าข้าว 60"
-              enterKeyHint="send"
+              enterKeyHint={isTouch ? "enter" : "send"}
               className="flex-1 min-h-11 px-3 py-2.5 rounded-control bg-white/10 text-base placeholder:text-ink-faint outline-none focus:ring-2 focus:ring-primary resize-none field-sizing-content max-h-40"
             />
             <button
@@ -197,11 +222,11 @@ export default function AddTransactionPage() {
               disabled={isLoading || !quickText.trim()}
               className="min-h-11 px-4 rounded-control bg-primary text-on-primary font-bold text-sm disabled:opacity-50"
             >
-              บันทึก
+              {isLoading ? <Loader2 className="animate-spin" size={18} aria-label="กำลังบันทึก" /> : "บันทึก"}
             </button>
           </div>
           <p className="text-xs text-ink-faint mt-2">
-            หลายรายการ: ขึ้นบรรทัดใหม่ (Shift+Enter) · รายรับ: ขึ้นต้นด้วย + เช่น "+25000 เงินเดือน"
+            หลายรายการ: พิมพ์ต่อกัน "ข้าว 60 น้ำ 15" หรือขึ้นบรรทัดใหม่{isTouch ? "" : " (Shift+Enter)"} · รายรับ: ขึ้นต้นด้วย + เช่น "+25000 เงินเดือน"
           </p>
         </form>
 
@@ -258,7 +283,7 @@ export default function AddTransactionPage() {
             <div
               role="group"
               aria-labelledby="category-label"
-              className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible"
+              className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible"
             >
               {categories.map((cat) => (
                 <button
@@ -350,9 +375,9 @@ export default function AddTransactionPage() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card pl-4 pr-2 py-2 flex items-center gap-3 shadow-overlay text-sm max-w-[calc(100%-2rem)]"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card pl-4 pr-2 py-2 flex items-center justify-between gap-3 shadow-overlay text-sm w-[calc(100%-2rem)] max-w-sm"
         >
-          <span className="truncate">{toast.text}</span>
+          <span className="line-clamp-2">{toast.text}</span>
           {toast.undoToken && (
             <button
               type="button"

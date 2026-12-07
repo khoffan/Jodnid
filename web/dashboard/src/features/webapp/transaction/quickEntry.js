@@ -1,7 +1,24 @@
-// แยกข้อความพิมพ์เร็ว บรรทัดละรายการ: "ค่าข้าว 60", "60 ค่าข้าว", "+25000 เงินเดือน" (ขึ้นต้น + = รายรับ)
+// แยกข้อความพิมพ์เร็ว: "ค่าข้าว 60", "60 ค่าข้าว", "+25000 เงินเดือน" (ขึ้นต้น + = รายรับ)
+// บรรทัดเดียวมีหลายรายการต่อกันได้แบบที่พิมพ์ใน LINE: "ค่าข้าว 110 ชาเย็น 35 ค่าน้ำ 38"
+// shortcut: ชื่อที่มีตัวเลขคั่นกลาง ("ข้าว 2 จาน 100") จะถูกแยกเป็น 2 รายการ — ถ้าเจอบ่อยค่อยส่งให้ LLM ฝั่ง backend แยกแทน
 const AMOUNT = "฿?([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:บาท|฿)?";
-const NAME_FIRST = new RegExp(`^(.+?)\\s+${AMOUNT}$`);
 const AMOUNT_FIRST = new RegExp(`^${AMOUNT}\\s+(.+)$`);
+// ชื่อ (สั้นสุด) ตามด้วยยอด แล้วต้องจบด้วยช่องว่างหรือท้ายบรรทัด
+const PAIR = new RegExp(`(\\S.*?)\\s+${AMOUNT}(?=\\s|$)`, "g");
+
+const toAmount = (text) => parseFloat(text.replace(/,/g, ""));
+
+// คืน [{note, amount}] หรือ null ถ้ามีส่วนที่อ่านไม่ออกเหลืออยู่
+const parseLine = (line) => {
+  const pairs = [...line.matchAll(PAIR)];
+  const leftover = line.replace(PAIR, "").trim();
+  if (pairs.length > 0 && !leftover) {
+    return pairs.map(([, note, amountText]) => ({ note: note.trim(), amount: toAmount(amountText) }));
+  }
+  const amountFirst = line.match(AMOUNT_FIRST);
+  if (amountFirst) return [{ note: amountFirst[2].trim(), amount: toAmount(amountFirst[1]) }];
+  return null;
+};
 
 export const parseQuickLines = (text) => {
   const items = [];
@@ -12,19 +29,12 @@ export const parseQuickLines = (text) => {
     const income = line.startsWith("+");
     if (income) line = line.slice(1).trim();
 
-    let name;
-    let amountText;
-    const nameFirst = line.match(NAME_FIRST);
-    const amountFirst = line.match(AMOUNT_FIRST);
-    if (nameFirst) [, name, amountText] = nameFirst;
-    else if (amountFirst) [, amountText, name] = amountFirst;
-
-    const amount = parseFloat((amountText || "").replace(/,/g, ""));
-    if (!name || !(amount > 0)) {
+    const parsed = parseLine(line);
+    if (!parsed || parsed.some((i) => !i.note || !(i.amount > 0))) {
       invalid.push(raw.trim());
       continue;
     }
-    items.push({ note: name.trim(), amount, type: income ? "income" : "expense" });
+    for (const i of parsed) items.push({ ...i, type: income ? "income" : "expense" });
   }
   return { items, invalid };
 };

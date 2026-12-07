@@ -56,6 +56,16 @@ export const useWebTransaction = create((set) => ({
     }
   },
 
+  // ให้ LLM ฝั่ง backend แยกรายการ + เลือกหมวด (ยังไม่บันทึก)
+  parseQuickText: async (text) => {
+    try {
+      const res = await api.post("/api/web/transaction/parse", { text });
+      return { success: true, items: res.data.items };
+    } catch (error) {
+      return { success: false, error: errorDetail(error, "วิเคราะห์รายการไม่สำเร็จ") };
+    }
+  },
+
   undoTransaction: async (undoToken) => {
     try {
       await api.post("/api/web/transaction/undo", { undo_token: undoToken });

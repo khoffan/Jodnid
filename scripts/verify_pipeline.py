@@ -1600,6 +1600,37 @@ def _():
     return "อาหาร 100→0, ลบรายรับไม่แตะงบ, ของคนอื่นยังอยู่"
 
 
+@check("จดจากเว็บแล้วกดเลิกทำ: คืนงบทั้งชุด และคนอื่นเลิกทำด้วย token เดียวกันไม่ได้")
+def _():
+    from sqlmodel import select
+
+    from model.db import DBManagerTransactions
+    from model.models import Transactions
+
+    with _sqlite_session() as s:
+        now, food_id, _t = _seed_web_world(s)
+        items = [
+            {"amount": "60.00", "category": "อาหาร", "type": "expense", "note": "ค่าข้าว",
+             "date": now.date().isoformat(), "is_actual_item": True, "priority": False,
+             "source_type": "web"},
+            {"amount": "25000.00", "category": "อาหาร", "type": "income", "note": "เงินเดือน",
+             "date": now.date().isoformat(), "is_actual_item": True, "priority": False,
+             "source_type": "web"},
+        ]
+        result = DBManagerTransactions.confirm_and_save_transaction(
+            s, temp_id=None, user_id="U_A", edit=False, items=items
+        )
+        token = result["undo_token"]
+        assert _spent(s, food_id) == 160, "รายจ่ายไม่ถูกตัดงบ / รายรับไปตัดงบ"
+        web_rows = s.exec(select(Transactions).where(Transactions.source_type == "web")).all()
+        assert len(web_rows) == 2, "source_type ไม่ใช่ web"
+        assert DBManagerTransactions.undo_transaction(s, "U_B", token) is False
+        assert _spent(s, food_id) == 160, "คนอื่นเลิกทำได้"
+        assert DBManagerTransactions.undo_transaction(s, "U_A", token) is True
+        assert _spent(s, food_id) == 100 and s.get(Transactions, "food") is not None
+    return "อาหาร 100→160→100, U_B เลิกทำไม่ได้, รายการเดิมไม่หาย"
+
+
 @check("export CSV ของเดือน: มี BOM ให้ Excel อ่านภาษาไทยได้ และเฉพาะของผู้ใช้คนนั้น")
 def _():
     import csv

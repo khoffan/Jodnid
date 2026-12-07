@@ -34,6 +34,10 @@ class LineWebTransactionRequest(BaseModel):
     total: float
     items: list[dict]
 
+class WebUndoRequest(BaseModel):
+    undo_token: str
+
+
 class WebTransactionUpdateRequest(BaseModel):
     item_name: str | None = None
     amount: float | None = None
@@ -157,7 +161,25 @@ class LiffApi:
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="ไม่สามารถบันทึกรายการได้",
                 )
-            return {"success": True, "message": "Transaction added"}
+            return {
+                "success": True,
+                "message": "Transaction added",
+                "undo_token": result.get("undo_token"),
+            }
+
+        # ปุ่ม "เลิกทำ" หลังจดจากเว็บ — ลบทั้งชุดที่บันทึกพร้อมกันและคืนงบ (ของ user ตาม token เท่านั้น)
+        @router.post("/web/transaction/undo")
+        def undo_web_transaction(
+            req: WebUndoRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            if not DBManagerTransactions.undo_transaction(db, ensure_same_user(user), req.undo_token):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="ไม่พบรายการที่จะเลิกทำ หรือถูกลบไปแล้ว",
+                )
+            return {"success": True}
 
         @router.get("/web/transactions")
         def get_transaction_web(

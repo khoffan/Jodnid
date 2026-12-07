@@ -49,10 +49,19 @@ export const useWebTransaction = create((set) => ({
   createTransaction: async (transaction) => {
     try {
       const res = await api.post("/api/web/transaction/add", transaction);
-      return { success: !!res.data.success };
+      return { success: !!res.data.success, undoToken: res.data.undo_token };
     } catch (error) {
       console.error("Error creating transaction:", error);
       return { success: false, error: errorDetail(error, "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง") };
+    }
+  },
+
+  undoTransaction: async (undoToken) => {
+    try {
+      await api.post("/api/web/transaction/undo", { undo_token: undoToken });
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: errorDetail(error, "เลิกทำไม่สำเร็จ กรุณาลบจากหน้ารายการ") };
     }
   },
 

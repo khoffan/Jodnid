@@ -12,6 +12,19 @@
 
 ---
 
+## 2026-12-07 (+07) — `feature/dashboard-redesign-b` หน้าจดรายการบนเว็บ: บันทึกทันที + พิมพ์เร็ว + เลิกทำ
+
+- เลิกขั้น "เพิ่มลงลิสต์ → บันทึกทั้งหมด" กดบันทึกแล้วส่ง `POST /api/web/transaction/add` ทันที
+  พร้อม `source_type: "web"` (เดิมถูกบันทึกเป็น `"text"`)
+- ช่องพิมพ์เร็ว `parseQuickLines` ("ค่าข้าว 60", "60 กาแฟ", "+25000 เงินเดือน", หลายบรรทัด)
+  หมวดเดาจากชื่อที่เคยจดเดือนนี้ ไม่เคยจด → "อื่นๆ" — ตรวจด้วย assert ใน node (สคริปต์ชั่วคราว ไม่ได้ commit)
+- เพิ่ม `POST /api/web/transaction/undo` (เรียก `undo_transaction` ด้วย `sub` จาก token) และ add คืน `undo_token`
+- `python scripts/verify_pipeline.py` → **59/59** (เพิ่ม: จดจากเว็บแล้วเลิกทำ คืนงบทั้งชุด, U_B ใช้ token ของ U_A ไม่ได้)
+- `npm run lint` / `npm run build` ของ dashboard ผ่าน
+- ยังไม่ได้ตรวจ: ยิง endpoint จริงผ่าน uvicorn, กดเลิกทำในเบราว์เซอร์, คีย์บอร์ด/IME ไทยบนมือถือกับ Enter ในช่องพิมพ์เร็ว
+
+---
+
 ## 2026-12-07 (+07) — merge `feature/spending-forecast` เข้า master
 
 - รีวิวโค้ดก่อน merge: ไม่พบบั๊กที่ต้องแก้

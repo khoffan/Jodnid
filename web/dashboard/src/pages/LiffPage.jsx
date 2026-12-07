@@ -43,8 +43,13 @@ export default function LiffPage({ userId }) {
     </Routes>
   );
 
+  // หน้าภาพรวมมี hero เต็มขอบจอ → ไม่ใส่ padding
+  const isOverview = location.pathname === "/";
+
   return (
-    <div className="max-w-md mx-auto min-h-screen shadow-2xl bg-white p-5 pt-10 pb-20 rounded-3xl">
+    <div
+      className={`max-w-md mx-auto min-h-screen ${isOverview ? "bg-canvas-soft" : "bg-white p-5 pt-10 pb-20"}`}
+    >
       {error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
           <p className="text-sm text-red-600 text-center">⚠️ {error}</p>

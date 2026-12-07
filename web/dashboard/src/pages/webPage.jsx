@@ -34,9 +34,9 @@ export default function WebPage() {
   );
 
   return (
-    <div className="w-full min-h-screen bg-gray-50">
+    <div className="w-full min-h-screen bg-canvas-soft md:flex">
       {isAuth && <WebNavbar navigate={navigate} logout={handleLogout} />}
-      {element}
+      <div className="flex-1 min-w-0">{element}</div>
     </div>
   );
 }

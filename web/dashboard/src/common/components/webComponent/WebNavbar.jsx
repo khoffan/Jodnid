@@ -1,7 +1,17 @@
 import { useState } from "react";
+import { useLocation } from "react-router";
+import { List, LogOut, Menu, Plus, SlidersHorizontal, X } from "lucide-react";
 
+const ITEMS = [
+  { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" /> },
+  { path: "/add", label: "เพิ่มรายการ", icon: <Plus size={18} aria-hidden="true" /> },
+  { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" /> },
+];
+
+// แถบเมนูข้างสีมืด (จอคอม) / แถบบน + เมนูพับ (มือถือ)
 export default function WebNavbar({ navigate, logout }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
 
   const handleNavigate = (path) => {
     setMenuOpen(false);
@@ -9,113 +19,60 @@ export default function WebNavbar({ navigate, logout }) {
   };
 
   return (
-    <header className="bg-white border-b border-gray-100 sticky top-0 z-10 shadow-sm">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <aside className="bg-canvas-night text-white md:w-60 md:shrink-0 md:h-screen md:sticky md:top-0 flex flex-col px-3.5 py-4 md:py-5 gap-6 z-10">
+      <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={() => handleNavigate("/")}
-          className="flex items-center gap-3 text-left"
+          className="flex items-center gap-2.5 px-2 text-left"
           aria-label="ไปหน้ารายการของฉัน"
         >
-          <img src="/logo-mark.png" alt="JodNid" className="w-10 h-10 rounded-xl" />
-          <div>
-            <p className="font-bold text-gray-900 text-lg tracking-tight">JodNid</p>
-            <p className="text-xs text-gray-500">บัญชีรายรับ-รายจ่าย</p>
-          </div>
+          <img src="/logo-mark.png" alt="JodNid" className="w-8 h-8 rounded-lg" />
+          <span className="font-bold text-lg tracking-tight">JodNid</span>
         </button>
-
-        <div className="hidden md:flex items-center gap-4">
-          <button
-            onClick={() => handleNavigate("/")}
-            className="px-4 py-2 text-gray-700 font-semibold text-sm rounded-xl hover:bg-gray-50 transition"
-          >
-            รายการของฉัน
-          </button>
-          <button
-            onClick={() => handleNavigate("/add")}
-            className="px-4 py-2 bg-primary text-on-primary font-semibold text-sm rounded-xl hover:bg-primary-deep transition flex items-center gap-1.5 shadow-sm"
-          >
-            <span>+</span> เพิ่มรายการ
-          </button>
-          <button
-            onClick={() => handleNavigate("/setup")}
-            className="px-4 py-2 bg-blue-600 text-white font-semibold text-sm rounded-xl hover:bg-blue-700 transition flex items-center gap-1.5 shadow-sm"
-          >
-            ตั้งงบประมาณ
-          </button>
-          <button
-            onClick={() => {
-              setMenuOpen(false);
-              logout();
-            }}
-            className="bg-amber-700 text-white px-4 py-2 font-semibold text-sm rounded-xl hover:bg-amber-800 transition flex items-center gap-1.5 shadow-sm"
-          >
-            ออกจากระบบ
-          </button>
-        </div>
-
         <button
           type="button"
-          className="inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white p-2 text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary md:hidden"
+          className="md:hidden p-2 rounded-lg text-hairline hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary"
           onClick={() => setMenuOpen((prev) => !prev)}
           aria-expanded={menuOpen}
           aria-label="เปิดเมนู"
         >
-          <svg
-            className="h-5 w-5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {menuOpen ? (
-              <path d="M18 6L6 18M6 6l12 12" />
-            ) : (
-              <>
-                <path d="M3 12h18" />
-                <path d="M3 6h18" />
-                <path d="M3 18h18" />
-              </>
-            )}
-          </svg>
+          {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>
 
-      {menuOpen && (
-        <div className="md:hidden border-t border-gray-100 bg-white">
-          <div className="space-y-2 px-4 py-4">
+      <nav
+        aria-label="เมนูหลัก"
+        className={`${menuOpen ? "flex" : "hidden"} md:flex flex-col gap-1 md:flex-1`}
+      >
+        {ITEMS.map(({ path, label, icon }) => {
+          const active = pathname === path;
+          return (
             <button
-              onClick={() => handleNavigate("/")}
-              className="w-full text-left px-4 py-3 bg-gray-50 text-gray-700 rounded-2xl border border-gray-100 font-semibold transition hover:bg-gray-100"
+              key={path}
+              onClick={() => handleNavigate(path)}
+              aria-current={active ? "page" : undefined}
+              className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition ${
+                active ? "bg-white/10 font-semibold text-white" : "text-hairline hover:bg-white/5"
+              }`}
             >
-              รายการของฉัน
+              <span className={`flex ${active ? "text-primary" : ""}`}>{icon}</span>
+              {label}
             </button>
-            <button
-              onClick={() => handleNavigate("/add")}
-              className="w-full text-left px-4 py-3 bg-primary-soft text-primary-ink rounded-2xl border border-primary-soft-strong font-semibold transition hover:bg-primary-soft-strong"
-            >
-              + เพิ่มรายการ
-            </button>
-            <button
-              onClick={() => handleNavigate("/setup")}
-              className="w-full text-left px-4 py-3 bg-blue-50 text-blue-700 rounded-2xl border border-blue-100 font-semibold transition hover:bg-blue-100"
-            >
-              ตั้งงบประมาณ
-            </button>
-            <button
-              onClick={() => {
-                setMenuOpen(false);
-                logout();
-              }}
-              className="w-full text-left px-4 py-3 bg-amber-50 text-amber-700 rounded-2xl border border-amber-100 font-semibold transition hover:bg-amber-100"
-            >
-              ออกจากระบบ
-            </button>
-          </div>
-        </div>
-      )}
-    </header>
+          );
+        })}
+
+        <button
+          onClick={() => {
+            setMenuOpen(false);
+            logout();
+          }}
+          className="md:mt-auto flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm text-hairline hover:bg-white/5 md:border-t md:border-white/10 md:rounded-none md:pt-3"
+        >
+          <LogOut size={18} aria-hidden="true" />
+          ออกจากระบบ
+        </button>
+      </nav>
+    </aside>
   );
 }

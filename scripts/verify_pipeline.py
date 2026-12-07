@@ -1657,6 +1657,124 @@ def _():
     assert not offenders, f"หน้าจอที่เรียก API เอง: {offenders}"
     return f"ตรวจ {len(screens)} หน้าจอ"
 
+# ------------------------------------------------ คาดการณ์ยอดสิ้นเดือน + คำแนะนำรายเดือน
+
+
+def _seed_forecast_world(session):
+    """
+    U_F ณ 10 พ.ย. 2026 (เดือน 30 วัน → เหลือ 20 วัน) ใช้มาแล้ว 40 วัน
+    อาหาร: วันละ 100 + กาแฟ(ลูก) วันละ 10 ตลอด 28 วัน + ค่าเช่า 4,000 ก้อนเดียว งบ 6,000
+    เดินทาง: 600 ครั้งเดียว งบ 500 / ช้อปปิ้ง: ไม่มีรายจ่าย งบ 1,000
+    """
+    from datetime import datetime, timedelta
+
+    from model.models import Categories, Transactions, UserBudget, Users
+
+    now = datetime(2026, 11, 10, 12, 0)
+    session.add(Users(line_user_id="U_F"))
+    food, travel, shop = (Categories(name=n, icon=i) for n, i in
+                          [("อาหาร", "🍜"), ("เดินทาง", "🚗"), ("ช้อปปิ้ง", "🛍️")])
+    session.add_all([food, travel, shop])
+    session.commit()
+    coffee = Categories(name="กาแฟ", icon="☕", parent_id=food.id)
+    session.add(coffee)
+    session.commit()
+
+    def tx(amount, cat, when, name="x", tx_type="expense"):
+        session.add(Transactions(user_id="U_F", amount=amount, item_name=name, category_id=cat,
+                                 transaction_type=tx_type, transaction_date=when,
+                                 source_type="text"))
+
+    today = now.replace(hour=9)
+    for back in range(28):
+        tx(100, food.id, today - timedelta(days=back), name="ค่าข้าว" if back % 2 else "ข้าว")
+        tx(10, coffee.id, today - timedelta(days=back), name="กาแฟ")
+    tx(50, food.id, today - timedelta(days=40))  # เก่ากว่า 28 วัน: กำหนดวันแรกที่ใช้ แต่ไม่นับในอัตรา
+    tx(4000, food.id, datetime(2026, 11, 2, 10), name="ค่าเช่าห้อง")  # ก้อนเดียว ไม่คูณ
+    tx(600, travel.id, datetime(2026, 11, 5, 10))
+    tx(9999, food.id, datetime(2026, 11, 3, 10), tx_type="income")  # รายรับไม่นับ
+    for cat, amount in [(food.id, 6000), (travel.id, 500), (shop.id, 1000)]:
+        session.add(UserBudget(user_id="U_F", category_id=cat, amount=amount, current_spent=0,
+                               month=11, year=2026))
+    session.commit()
+    return now, food.id, travel.id, shop.id
+
+
+@check("คาดยอดสิ้นเดือน: รวมหมวดลูกขึ้นแม่ ไม่คูณรายการก้อนใหญ่ และตัดสินสถานะงบถูก")
+def _():
+    from model.db import DBManagerForecast
+
+    with _sqlite_session() as s:
+        now, food_id, travel_id, shop_id = _seed_forecast_world(s)
+        fc = DBManagerForecast.get_month_forecast(s, "U_F", now=now)
+    cats = {c["category_id"]: c for c in fc["categories"]}
+    food, travel, shop = cats[food_id], cats[travel_id], cats[shop_id]
+    assert fc["days_left"] == 20 and fc["rate_days"] == 28, fc
+    # เดือนนี้ 10 วัน × 110 + ค่าเช่า 4,000 = 5,100 / อัตรา 110 ต่อวัน (ไม่รวมค่าเช่า) × 20 วัน
+    assert food["spent"] == 5100 and food["daily_rate"] == 110, food
+    assert food["projected"] == 7300 and food["status"] == "at_risk", food
+    assert travel["status"] == "over" and shop["status"] == "ok", (travel, shop)
+    return "อาหาร 5,100 → คาด 7,300 (at_risk), เดินทาง over, ช้อปปิ้ง ok"
+
+
+@check("ข้อความเตือนจาก cron แสดงเฉพาะหมวดเสี่ยง และไม่ส่งอะไรเลยถ้างบปลอดภัยทุกหมวด")
+def _():
+    from helper.utils import LineUtils
+    from model.db import DBManagerForecast
+
+    with _sqlite_session() as s:
+        now, *_ids = _seed_forecast_world(s)
+        fc = DBManagerForecast.get_month_forecast(s, "U_F", now=now)
+    text = LineUtils.create_forecast_text(fc, only_risky=True)
+    assert text.startswith("⚠️") and "อาหาร" in text and "เดินทาง" in text, text
+    assert "ช้อปปิ้ง" not in text, "หมวดที่ปลอดภัยไม่ควรโผล่ในข้อความเตือน"
+    assert "ลดลงวันละ ~65 บาท" in text, text  # (7,300 - 6,000) / 20
+    safe = {**fc, "categories": [c for c in fc["categories"] if c["status"] == "ok"]}
+    assert LineUtils.create_forecast_text(safe, only_risky=True) is None
+    full = LineUtils.create_forecast_text(fc)
+    assert "ช้อปปิ้ง" in full and "รวมคาดว่า" in full, full
+    return "เตือน 2 หมวด, แนะนำลดวันละ 65, งบปลอดภัย → ไม่ส่ง"
+
+
+@check("พิมพ์ 'คาดการณ์' ตอบยอดคาดการณ์ทันที ไม่เรียก LLM และไม่ตอบ 'ยังไม่เข้าใจ' ซ้ำ")
+def _():
+    import helper.webhook_helper as wh
+
+    canned = {"days_left": 5, "rate_days": 28, "total_projected": 900.0, "total_budget": None,
+              "categories": [{"category_id": 1, "name": "อาหาร", "icon": "🍜", "spent": 500.0,
+                              "daily_rate": 80.0, "projected": 900.0, "budget": None,
+                              "status": "no_budget"}]}
+    with patch.object(wh.DBManagerForecast, "get_month_forecast", return_value=canned) as fc,             patch.object(wh, "is_transaction_message") as llm:
+        logger, pushes, saved, _t = _run_text_flow("ขอดูคาดการณ์หน่อย", None, False)
+        assert fc.called and not llm.called and not saved, "ต้องไม่เรียก LLM/ไม่บันทึก"
+        assert len(pushes) == 1 and "คาดการณ์" in pushes[0], pushes
+        _l, _p, saved2, temps2 = _run_text_flow(
+            "ค่าเช่าสิ้นเดือน 500", {"grand_total": None, "transactions": [
+                {"item": "ค่าเช่า", "amount": 500.0, "is_actual_item": True, "priority": False}]},
+            False,
+        )
+        assert fc.call_count == 1, "ข้อความที่มีตัวเลขต้องไปเส้นทางจดรายการ"
+        assert temps2, "'ค่าเช่าสิ้นเดือน 500' ต้องถูกจดเป็นรายการ"
+    return "ตอบ 1 ข้อความ / 'ค่าเช่าสิ้นเดือน 500' ยังจดตามปกติ"
+
+
+@check("สถิติรายเดือนสำหรับ AI: รวมชื่อ 'ค่าข้าว'/'ข้าว' และ LLM ล่มคืน None ไม่ทำ cron พัง")
+def _():
+    from ai.text_nlp import generate_monthly_insight
+    from model.db import DBManagerForecast
+
+    with _sqlite_session() as s:
+        _now, *_ids = _seed_forecast_world(s)
+        stats = DBManagerForecast.get_month_insight_stats(s, "U_F", 11, 2026)
+    top = {t["item"]: t for t in stats["top_repeated"]}
+    assert top["ข้าว"]["count"] == 10, top  # 1-10 พ.ย. รวมทั้ง "ค่าข้าว" และ "ข้าว"
+    assert stats["total_spent"] == 5700 and stats["largest"][0]["item"] == "ค่าเช่าห้อง", stats
+    assert stats["last_month_total"] == 18 * 110 + 50, stats["last_month_total"]
+    with patch("ai.text_nlp.OpenAI", side_effect=RuntimeError("down")):
+        assert generate_monthly_insight("k", stats) is None
+    return f"ข้าว ×10, เดือนนี้ {stats['total_spent']:,.0f} เดือนก่อน {stats['last_month_total']:,.0f}"
+
+
 
 def main() -> int:
     passed = sum(1 for _n, ok, _d in RESULTS if ok)

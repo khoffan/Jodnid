@@ -12,6 +12,14 @@
 
 ---
 
+## 2026-12-07 (+07) — merge `feature/spending-forecast` เข้า master
+
+- รีวิวโค้ดก่อน merge: ไม่พบบั๊กที่ต้องแก้
+- `python scripts/verify_pipeline.py` → **58/58** ทั้งบน branch ก่อน merge และหลัง merge กับ master
+- ยังไม่ได้ตรวจ (เหมือนเดิม): ยิง cron จริงบน server, พิมพ์ "คาดการณ์" ใน LINE chat จริง
+
+---
+
 ## 2026-11-07 14:10 (+07) — `feature/admin-redesign` หน้าตาใหม่ของ admin console
 
 - แถบเมนูด้านข้างแทน navbar, Overview เป็นหน้าแรก (`/`), Configs ย้ายไป `/configs`,
@@ -21,6 +29,20 @@
 - `python scripts/verify_pipeline.py` → **54/54** (ไม่ได้แตะ backend)
 - ยังไม่ได้ตรวจ: เปิดในเบราว์เซอร์จริงหลัง login Firebase, กดสวิตช์/ลบหมวดหมู่/ซ่อมยอดงบกับ backend จริง,
   เลย์เอาต์จอมือถือ
+
+---
+
+## 2026-11-01 21:38 (+07) — `feature/spending-forecast` คาดยอดสิ้นเดือน + เตือนงบ + คำแนะนำ AI รายเดือน
+
+- `DBManagerForecast.get_month_forecast`: ยอดเดือนนี้ + อัตรารายวัน 28 วันล่าสุด × วันที่เหลือ
+  (ไม่นับรายการ ≥ 1,000 ในอัตรา, รวมหมวดลูกขึ้นแม่, คิดจาก Transactions จริงไม่ใช่ `current_spent`)
+- `POST /api/cron/budget-forecast` push เฉพาะหมวดที่เกิน/คาดว่าจะเกิน, พิมพ์ "คาดการณ์" ใน LINE ได้ผลทันที (ไม่เรียก LLM)
+- `/summary-monthly` ส่ง "💡 จดนิดชวนดูเดือนนี้" จาก `generate_monthly_insight` ต่อท้าย Flex (LLM ล่ม = ข้าม)
+- `python scripts/verify_pipeline.py` → **58/58** (เพิ่ม 4: สูตรคาดการณ์, ข้อความเตือน, keyword, สถิติ + LLM ล่ม)
+- รันกับข้อมูล prod แบบ `SET TRANSACTION READ ONLY` (ผู้ใช้หลัก) — backtest คาด ณ วันที่ 15 เทียบยอดจริงสิ้นเดือน:
+  มิ.ย. +7% / ก.ค. +16% / ส.ค. −20% / ก.ย. +22% / ต.ค. +6% / พ.ค. −49% (ครึ่งหลังมีตั๋วเครื่องบิน+ค่าเช่าก้อนใหญ่ ทำนายไม่ได้)
+- คำแนะนำ AI ของ ต.ค. จาก Typhoon จริง: ตัวเลขตรงกับสถิติ, ลงท้าย "ครับ" (รอบแรกได้ "นะคะ" + ทศนิยม → แก้ prompt และปัดเป็นบาทเต็ม)
+- ยังไม่ได้ตรวจ: ยิง cron จริงบน server และดูข้อความใน LINE, พิมพ์ "คาดการณ์" ใน LINE chat จริง
 
 ---
 

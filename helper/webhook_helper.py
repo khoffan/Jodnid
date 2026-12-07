@@ -15,6 +15,7 @@ from helper.logger import JodNidLogger
 from helper.utils import LineUtils, Utilities
 from model.db import (
     DBManagerDashboard,
+    DBManagerForecast,
     DBManagerTransactions,
     DBManagerUsers,
     merge_edit_discounts,
@@ -201,6 +202,7 @@ async def handle_text_message(
             "how to use จดนิด",
         ]
         GREETING_KEYWORDS = ["สวัสดี", "hello", "hi", "เริ่ม", "start", "start จดนิด"]
+        FORECAST_KEYWORDS = ["คาดการณ์", "พยากรณ์", "สิ้นเดือน", "forecast"]
         user_text_lower = user_text.lower().strip()
         # ต้องมีค่าตั้งแต่ต้น เพราะ branch ที่ไม่ใช่รายการรับ-จ่ายด้านล่างก็ใช้ตัวนี้
         quick_reply = get_quick_reply(bool(getattr(user_record, "use_bypass_mode", False)))
@@ -232,6 +234,29 @@ async def handle_text_message(
                 "ลองพิมพ์ 'ค่าข้าว 60' หรือส่งรูปสลิปมาได้เลยครับ"
             )
             LineUtils.send_push_notification(user_id, content=greeting_text, alt_text="สวัสดีครับ")
+
+        # --- 3. คาดยอดสิ้นเดือน (คำนวณจาก DB ล้วน ไม่เรียก LLM) ---
+        # ตัวเลขในข้อความ ("สิ้นเดือน 500") ต้องตกไปเส้นทางจดรายการตามเดิม
+        elif any(k in user_text_lower for k in FORECAST_KEYWORDS) and not any(
+            ch.isdigit() for ch in user_text
+        ):
+            logger.info(
+                module="webhook_text_forecast",
+                message="processing forecast keywords",
+                user_id=user_id,
+            )
+            forecast = DBManagerForecast.get_month_forecast(db, user_id)
+            forecast_text = LineUtils.create_forecast_text(forecast) or (
+                "🔮 เดือนนี้ยังไม่มีรายการให้คาดการณ์ครับ\nลองจดรายจ่ายสักหน่อยแล้วถามใหม่นะ"
+            )
+            LineUtils.send_push_notification(
+                user_id,
+                content=forecast_text,
+                alt_text="คาดการณ์ยอดสิ้นเดือน",
+                quick_reply=quick_reply,
+            )
+            # ไม่มีตัวเลข → ถ้าไหลต่อจะโดนข้อความ "ยังไม่เข้าใจ" ด้านล่างซ้ำ
+            return
 
         # --- STEP B: ดักจับรูปแบบยอดฮิตด้วย Regex (เร็วมาก - 0ms) ---
         # Pattern: [ข้อความ] ตามด้วย [ตัวเลข] เช่น "กะเพรา 50" หรือ "โอน 100"

@@ -23,3 +23,6 @@ domain.txt
 
 # รูปใบเสร็จที่เก็บในเครื่องตอน TEST_MODE — ข้อมูลผู้ใช้ ห้าม commit
 uploads/
+
+# ข้อมูลจริงจาก production ที่ดึงมาทำ seed (scripts/seed_from_prod.py) — ห้าม commit
+seed_data/

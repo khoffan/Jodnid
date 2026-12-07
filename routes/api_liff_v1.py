@@ -1,9 +1,10 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from ai.text_nlp import extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
 from helper.utils import Utilities
@@ -21,6 +22,7 @@ from model.db import (
     DBManagerTransactions,
     DBManagerUsers,
     build_temp_edit_view,
+    select_billable_items,
 )
 from model.models import get_session
 
@@ -33,6 +35,15 @@ class LineLoginRequest(BaseModel):
 class LineWebTransactionRequest(BaseModel):
     total: float
     items: list[dict]
+
+class WebUndoRequest(BaseModel):
+    undo_token: str
+
+
+class WebParseRequest(BaseModel):
+    # กันข้อความยาวผิดปกติไปเผาโควตา LLM
+    text: str = Field(min_length=1, max_length=1000)
+
 
 class WebTransactionUpdateRequest(BaseModel):
     item_name: str | None = None
@@ -157,7 +168,55 @@ class LiffApi:
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="ไม่สามารถบันทึกรายการได้",
                 )
-            return {"success": True, "message": "Transaction added"}
+            return {
+                "success": True,
+                "message": "Transaction added",
+                "undo_token": result.get("undo_token"),
+            }
+
+        # ช่องพิมพ์เร็วบนเว็บ: ให้ LLM ตัวเดียวกับ LINE แยกรายการ + เลือกหมวด — ไม่บันทึกอะไร
+        # (def ธรรมดา → FastAPI รันใน threadpool ไม่บล็อก event loop ตอนรอ LLM)
+        @router.post("/web/transaction/parse")
+        def parse_web_transaction(
+            req: WebParseRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            extracted = extract_transactions(settings.TYPHOON_API_KEY, req.text, user_id, db)
+            items = extracted.get("transactions") if isinstance(extracted, dict) else extracted
+            if not isinstance(items, list):
+                logger.error(module="web_parse", message="extract failed", user_id=user_id)
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="วิเคราะห์รายการไม่สำเร็จ กรุณาลองใหม่",
+                )
+            grand_total = extracted.get("grand_total") if isinstance(extracted, dict) else None
+            billable, _matched = select_billable_items(items, grand_total)
+            return {
+                "items": [
+                    {
+                        "note": i.get("item") or "ไม่ระบุรายการ",
+                        "amount": float(i.get("amount", 0)),
+                        "category": i.get("category") or "อื่นๆ",
+                    }
+                    for i in billable
+                ]
+            }
+
+        # ปุ่ม "เลิกทำ" หลังจดจากเว็บ — ลบทั้งชุดที่บันทึกพร้อมกันและคืนงบ (ของ user ตาม token เท่านั้น)
+        @router.post("/web/transaction/undo")
+        def undo_web_transaction(
+            req: WebUndoRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            if not DBManagerTransactions.undo_transaction(db, ensure_same_user(user), req.undo_token):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="ไม่พบรายการที่จะเลิกทำ หรือถูกลบไปแล้ว",
+                )
+            return {"success": True}
 
         @router.get("/web/transactions")
         def get_transaction_web(

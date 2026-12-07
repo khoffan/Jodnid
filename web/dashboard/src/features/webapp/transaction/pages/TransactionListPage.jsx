@@ -71,10 +71,10 @@ const EditTransactionModal = ({ tx, categories, onClose, onSaved }) => {
     "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
       <form
         onSubmit={handleSave}
-        className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
+        className="bg-white h-full w-full max-w-sm p-6 space-y-4 shadow-overlay overflow-y-auto"
         role="dialog"
         aria-modal="true"
       >
@@ -228,11 +228,11 @@ export default function TransactionListPage() {
 
   return (
     <>
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-8">
+      <main className="px-4 sm:px-7 py-7">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-6">
           <div>
-            <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">รายการของฉัน</h1>
-            <p className="text-sm text-gray-500 mt-1">
+            <h1 className="text-2xl font-bold text-ink tracking-tight">รายการของฉัน</h1>
+            <p className="text-sm text-ink-mute mt-1">
               สรุปรายรับ-รายจ่ายประจำเดือน {MONTHS[month - 1]} {year + 543}
             </p>
           </div>
@@ -281,28 +281,28 @@ export default function TransactionListPage() {
         </div>
 
         {/* การ์ดสรุปยอดของเดือน (ทั้งเดือน ไม่ใช่แค่หน้าที่แสดง) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-10">
-          <div className="bg-linear-to-br from-primary to-primary-deep p-6 rounded-2xl text-on-primary shadow-xl shadow-primary-soft-strong/30">
-            <p className="text-xs uppercase tracking-wider opacity-80 font-semibold mb-1">
-              {categoryId ? "คงเหลือสุทธิ (หมวดที่เลือก)" : "คงเหลือสุทธิเดือนนี้"}
-            </p>
-            <h2 className="text-4xl font-bold tracking-tight">฿{money(netBalance)}</h2>
-          </div>
-          <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-            <span className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
-              รายรับ
-            </span>
-            <p className="text-2xl font-bold text-primary-ink mt-2 tracking-tight">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+          <div className="bg-white p-4 rounded-card">
+            <span className="text-sm text-ink-mute">รายรับ</span>
+            <p className="text-2xl font-bold text-primary-ink mt-1 tracking-tight">
               +฿{money(totals.income)}
             </p>
           </div>
-          <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-            <span className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
-              รายจ่าย
-            </span>
-            <p className="text-2xl font-bold text-red-600 mt-2 tracking-tight">
+          <div className="bg-white p-4 rounded-card">
+            <span className="text-sm text-ink-mute">รายจ่าย</span>
+            <p className="text-2xl font-bold text-ink mt-1 tracking-tight">
               -฿{money(totals.expense)}
             </p>
+          </div>
+          <div className="bg-canvas-night p-4 rounded-card text-white">
+            <p className="text-sm text-ink-faint">
+              {categoryId ? "คงเหลือสุทธิ (หมวดที่เลือก)" : "คงเหลือสุทธิเดือนนี้"}
+            </p>
+            <h2
+              className={`text-2xl font-bold mt-1 tracking-tight ${netBalance < 0 ? "text-red-400" : "text-primary"}`}
+            >
+              {netBalance < 0 ? "-" : ""}฿{money(Math.abs(netBalance))}
+            </h2>
           </div>
         </div>
 
@@ -312,12 +312,10 @@ export default function TransactionListPage() {
           </div>
         )}
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-bold text-gray-800 tracking-tight">รายการ</h3>
-            <span className="text-xs text-gray-400 font-medium bg-gray-50 px-3 py-1 rounded-full border border-gray-100">
-              ทั้งหมด {total} รายการ
-            </span>
+        <div className="bg-white rounded-card p-4">
+          <div className="flex justify-between items-center mb-2">
+            <h3 className="text-base font-bold text-ink tracking-tight">รายการ</h3>
+            <span className="text-sm text-ink-mute">ทั้งหมด {total} รายการ</span>
           </div>
 
           {loading ? (
@@ -335,48 +333,54 @@ export default function TransactionListPage() {
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-gray-50">
+            // ตารางแบบแน่น: จอแคบเลื่อนแนวนอนในกล่อง ไม่ล้นทั้งหน้า
+            <div className="overflow-x-auto -mx-4">
+              <div className="min-w-[640px] px-4">
+                <div className="grid grid-cols-[150px_minmax(0,1fr)_200px_120px_80px] items-center h-10 text-xs font-semibold text-ink-mute border-b border-hairline">
+                  <span>วันที่</span>
+                  <span>รายการ</span>
+                  <span>หมวด</span>
+                  <span className="text-right">จำนวน</span>
+                  <span />
+                </div>
               {items.map((tx) => (
-                <div key={tx.id} className="flex items-center justify-between gap-4 py-4">
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className="w-12 h-12 bg-gray-50 border border-gray-100 rounded-2xl flex items-center justify-center shadow-sm text-xl shrink-0">
-                      {tx.category_icon}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-800 tracking-tight truncate">
-                        {tx.item_name}
-                      </p>
-                      <span className="text-xs text-gray-400 font-medium">
-                        {formatDate(tx.transaction_date)} • {tx.category_name}
-                      </span>
-                    </div>
-                  </div>
+                <div
+                  key={tx.id}
+                  className="grid grid-cols-[150px_minmax(0,1fr)_200px_120px_80px] items-center min-h-12 text-sm border-b border-gray-100 hover:bg-canvas-soft"
+                >
+                  <span className="text-ink-mute text-[13px]">{formatDate(tx.transaction_date)}</span>
+                  <span className="font-semibold text-ink truncate pr-3">{tx.item_name}</span>
+                  <span className="truncate pr-3">
+                    {tx.category_icon} {tx.category_name}
+                  </span>
+                  <span
+                    className={`text-right font-semibold ${
+                      tx.transaction_type === "income" ? "text-primary-ink" : "text-ink"
+                    }`}
+                  >
+                    {tx.transaction_type === "income" ? "+" : "-"}
+                    {money(tx.amount)}
+                  </span>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span
-                      className={`text-sm font-extrabold tracking-tight ${
-                        tx.transaction_type === "income" ? "text-primary-ink" : "text-red-600"
-                      }`}
-                    >
-                      {tx.transaction_type === "income" ? "+" : "-"}฿{money(tx.amount)}
-                    </span>
+                  <div className="flex justify-end">
                     <button
                       onClick={() => setEditing(tx)}
                       aria-label="แก้ไข"
-                      className="p-2 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-50"
+                      className="p-2 text-ink-mute hover:text-ink rounded-lg hover:bg-gray-100"
                     >
                       <Pencil size={16} />
                     </button>
                     <button
                       onClick={() => handleDelete(tx)}
                       aria-label="ลบ"
-                      className="p-2 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50"
+                      className="p-2 text-ink-mute hover:text-red-600 rounded-lg hover:bg-red-50"
                     >
                       <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
               ))}
+              </div>
             </div>
           )}
 

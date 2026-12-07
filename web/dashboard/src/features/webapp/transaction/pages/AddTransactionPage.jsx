@@ -1,409 +1,394 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { Loader2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
+import { parseQuickLines } from "../quickEntry";
 
-// วันนี้ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
-const todayLocal = () => {
+// วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
+const localDate = (offsetDays = 0) => {
   const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+// จอสัมผัสไม่มี Shift+Enter → ให้ Enter ขึ้นบรรทัดใหม่ แล้วกดปุ่มบันทึกแทน
+const isTouch = window.matchMedia("(pointer: coarse)").matches;
+
+const money = (value) => value.toLocaleString("th-TH", { minimumFractionDigits: 2 });
+
+// ปุ่มเลือกแบบเม็ดยา (หมวด / วันที่) — สูง ≥ 44px ให้กดด้วยนิ้วได้
+const chip = (active) =>
+  `shrink-0 min-h-11 px-4 rounded-full text-sm font-semibold border transition ${
+    active
+      ? "bg-canvas-night text-white border-canvas-night"
+      : "bg-white text-ink-secondary border-hairline hover:bg-canvas-soft"
+  }`;
+
+const toPayload = (item) => ({
+  amount: item.amount.toFixed(2),
+  category: item.category,
+  type: item.type,
+  note: item.note,
+  date: item.date,
+  is_actual_item: true,
+  priority: false,
+  source_type: "web",
+});
+
 export default function AddTransactionPage() {
   const navigate = useNavigate();
-  const { createTransaction } = useWebTransaction();
-  // State สำหรับเก็บรายการที่เพิ่มเข้ามา
-  const [items, setItems] = useState([]);
+  const { createTransaction, parseQuickText, undoTransaction } = useWebTransaction();
+  const amountRef = useRef(null);
+  const toastTimer = useRef(null);
   const [categories, setCategories] = useState([]);
+  // ชื่อรายการ (ตัวเล็ก) → หมวดที่ใช้ล่าสุด จากประวัติเดือนนี้
+  const [history, setHistory] = useState({});
 
-  // State สำหรับฟอร์มกรอกรายการย่อย
+  const [quickText, setQuickText] = useState("");
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const [type, setType] = useState("expense");
   const [category, setCategory] = useState("");
-  const [date, setDate] = useState(todayLocal);
-  const [note, setNote] = useState("");
+  // true เมื่อผู้ใช้กดเลือกหมวดเอง → หยุดเดาหมวดจากชื่อ
+  const [categoryPicked, setCategoryPicked] = useState(false);
+  const [date, setDate] = useState(() => localDate(0));
+  const [showMore, setShowMore] = useState(false);
+  const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [pageError, setPageError] = useState("");
-  const [validate, setValidate] = useState({
-    amount: true,
-    category: true,
-    date: true,
-    note: true,
-    is_actual_item: false,
-    priority: false,
-  });
-
-  // คำนวณสรุปยอดรวมของรายการที่กำลังจะบันทึก
-  const totalIncome = items
-    .filter((i) => i.type === "income")
-    .reduce((sum, i) => sum + i.amount, 0);
-
-  const totalExpense = items
-    .filter((i) => i.type === "expense")
-    .reduce((sum, i) => sum + i.amount, 0);
-
-  const netBalance = totalIncome - totalExpense;
+  const [toast, setToast] = useState(null); // { text, undoToken }
 
   useEffect(() => {
-    const fetchCatogories = async () => {
+    const load = async () => {
       try {
-        const res = await api.get(`/api/categories/parent`);
-        setCategories(res.data);
-        setCategory(res.data[0]?.name || "");
+        const [catRes, txs] = await Promise.all([
+          api.get(`/api/categories/parent`),
+          // ประวัติใช้แค่เดาหมวด — ดึงไม่ได้ก็จดต่อได้
+          api
+            .get(`/api/web/transactions`, { params: { limit: 200 } })
+            .then((res) => res.data.data.items)
+            .catch(() => []),
+        ]);
+        const usage = {};
+        const byName = {};
+        for (const tx of txs) {
+          usage[tx.category_name] = (usage[tx.category_name] || 0) + 1;
+          // รายการเรียงใหม่ → เก่า จึงเก็บหมวดครั้งแรกที่เจอ (= ใช้ล่าสุด)
+          byName[tx.item_name.toLowerCase()] ??= tx.category_name;
+        }
+        // หมวดที่ใช้บ่อยขึ้นก่อน
+        const sorted = [...catRes.data].sort((a, b) => (usage[b.name] || 0) - (usage[a.name] || 0));
+        setCategories(sorted);
+        setCategory(sorted[0]?.name || "");
+        setHistory(byName);
       } catch (e) {
-        console.error("Error fetching categories:", e);
+        console.error("Error loading add page:", e);
         setPageError("ไม่สามารถดึงหมวดหมู่ได้ กรุณารีเฟรชหน้านี้");
       }
     };
-    fetchCatogories();
+    load();
+    return () => clearTimeout(toastTimer.current);
   }, []);
 
-  // เพิ่มรายการลงในลิสต์ชั่วคราว
-  const handleAddItem = (e) => {
-    e.preventDefault();
+  const guessCategory = (name) => history[name.trim().toLowerCase()];
 
-    if (!amount || parseFloat(amount) <= 0) {
-      setValidate({ ...validate, amount: false });
-      return;
-    }
-
-    if (!category) {
-      setValidate({ ...validate, category: false });
-      return;
-    }
-    if (!date) {
-      setValidate({ ...validate, date: false });
-      return;
-    }
-    if (!note) {
-      setValidate({ ...validate, note: false });
-      return;
-    }
-    const newItem = {
-      id: Date.now(), // ใช้ timestamp เป็น ID ชั่วคราว
-      amount: parseFloat(amount),
-      type,
-      category,
-      date,
-      note: note,
-      is_actual_item: true, // กำหนดเป็นรายการจริงที่จะบันทึก
-      priority: false,
-    };
-
-    setItems([...items, newItem]);
-
-    // รีเซ็ตเฉพาะช่องจำนวนเงินและหมายเหตุ เพื่อให้กรอกรายการถัดไปได้ง่าย
-    setAmount("");
-    setNote("");
-    setValidate({
-      amount: true,
-      category: true,
-      date: true,
-      note: true,
-      is_actual_item: false,
-      priority: false,
-    });
-  };
-
-  // ลบรายการออกจากลิสต์
-  const handleRemoveItem = (id) => {
-    setItems(items.filter((i) => i.id !== id));
-  };
-
-  // บันทึกรายการทั้งหมด
-  const handleSubmitAll = async (e) => {
-    e.preventDefault();
-    if (items.length === 0) {
-      setPageError("กรุณาเพิ่มรายการอย่างน้อย 1 รายการก่อนบันทึก");
-      return;
-    }
+  const save = async (items, label) => {
     setPageError("");
     setIsLoading(true);
-    const newItems = items.map((i) => ({
-      amount: i.amount.toFixed(2),
-      category: i.category,
-      type: i.type,
-      note: i.note,
-      date: i.date,
-      is_actual_item: i.is_actual_item,
-      priority: false,
-    }));
     const result = await createTransaction({
-      total: Math.abs(netBalance).toFixed(2),
-      items: newItems,
+      // ฟิลด์บังคับของ API (backend ไม่ได้ใช้คำนวณ)
+      total: items.reduce((sum, i) => sum + i.amount, 0).toFixed(2),
+      items: items.map(toPayload),
     });
-
     setIsLoading(false);
-    if (result.success) {
-      navigate("/");
-    } else {
+    if (!result.success) {
       setPageError(result.error);
+      return false;
+    }
+    clearTimeout(toastTimer.current);
+    setToast({ text: `✅ บันทึก ${label} แล้ว`, undoToken: result.undoToken });
+    toastTimer.current = setTimeout(() => setToast(null), 6000);
+    return true;
+  };
+
+  const handleUndo = async () => {
+    const { undoToken } = toast;
+    setToast(null);
+    const result = await undoTransaction(undoToken);
+    setPageError(result.success ? "" : result.error);
+    if (result.success) {
+      setToast({ text: "↩️ เลิกทำแล้ว คืนงบให้เรียบร้อย" });
+      toastTimer.current = setTimeout(() => setToast(null), 3000);
     }
   };
 
+  const handleQuickSubmit = async (e) => {
+    e?.preventDefault();
+    if (isLoading) return;
+    setPageError("");
+    const lines = quickText.split("\n").map((l) => l.trim()).filter(Boolean);
+    const expenseText = lines.filter((l) => !l.startsWith("+")).join("\n");
+    const local = parseQuickLines(quickText);
+    const withGuess = (i) => ({ ...i, category: guessCategory(i.note) || "อื่นๆ", date: localDate(0) });
+
+    let items = null;
+    // ชื่อที่เคยจดทั้งหมด → ใช้ผลแยกในเครื่องเลย (เหมือนด่าน regex ของ LINE) ไม่งั้นให้ LLM แยก + เลือกหมวด
+    // LLM รู้จักแค่รายจ่าย → บรรทัด "+" (รายรับ) แยกในเครื่องเสมอ
+    const allKnown =
+      local.invalid.length === 0 &&
+      local.items.every((i) => i.type === "income" || guessCategory(i.note));
+    if (expenseText && !allKnown) {
+      setIsLoading(true);
+      const ai = await parseQuickText(expenseText);
+      setIsLoading(false);
+      const income = parseQuickLines(lines.filter((l) => l.startsWith("+")).join("\n"));
+      if (ai.success && ai.items.length > 0 && income.invalid.length === 0) {
+        items = [
+          ...ai.items.map((i) => ({ ...i, type: "expense", date: localDate(0) })),
+          ...income.items.map(withGuess),
+        ];
+      }
+      // LLM ล่มแต่แยกในเครื่องได้ → บันทึกไปก่อน หมวดที่เดาไม่ได้เป็น "อื่นๆ"
+    }
+    if (!items) {
+      if (local.invalid.length > 0 || local.items.length === 0) {
+        setPageError(
+          local.invalid.length > 0
+            ? `อ่านไม่ออก: "${local.invalid.join('", "')}" — พิมพ์แบบ "ค่าข้าว 60"`
+            : 'พิมพ์แบบ "ค่าข้าว 60" ได้หลายบรรทัด',
+        );
+        return;
+      }
+      items = local.items.map(withGuess);
+    }
+    const label = items.length === 1 ? `"${items[0].note}"` : `${items.length} รายการ`;
+    if (await save(items, label)) setQuickText("");
+  };
+
+  const handleFormSubmit = async (e) => {
+    e.preventDefault();
+    const nextErrors = {
+      amount: !(parseFloat(amount) > 0),
+      note: !note.trim(),
+      category: !category,
+    };
+    setErrors(nextErrors);
+    if (Object.values(nextErrors).some(Boolean)) return;
+
+    const item = { amount: parseFloat(amount), note: note.trim(), type, category, date };
+    if (await save([item], `"${item.note}" ฿${money(item.amount)}`)) {
+      // คงหมวด/ประเภท/วันที่ไว้ให้รายการถัดไป ล้างแค่จำนวนกับชื่อ
+      setAmount("");
+      setNote("");
+      setCategoryPicked(false);
+      amountRef.current?.focus();
+    }
+  };
+
+  const dateLabel =
+    date === localDate(0) ? "วันนี้" : date === localDate(-1) ? "เมื่อวาน" : date;
+
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-800 flex flex-col justify-between">
-      {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full">
-        <div className="mb-8">
-          <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-            จดบันทึกรายการใหม่
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            สามารถเพิ่มรายการย่อยหลายรายการพร้อมกัน และบันทึกในคราวเดียว
+    <div className="min-h-screen text-ink">
+      <main className="px-4 sm:px-7 py-6 sm:py-7 pb-32 max-w-2xl">
+        <h1 className="text-2xl font-bold tracking-tight mb-5">จดรายการ</h1>
+
+        {/* พิมพ์เร็ว: แบบเดียวกับแชท LINE หลายบรรทัดได้ */}
+        <form onSubmit={handleQuickSubmit} className="bg-canvas-night text-white rounded-card p-4 mb-4">
+          <label htmlFor="quick" className="flex items-center gap-2 text-sm font-semibold mb-2">
+            <Zap size={16} className="text-primary" aria-hidden="true" /> พิมพ์เร็ว
+          </label>
+          <div className="flex gap-2 items-end">
+            <textarea
+              id="quick"
+              rows={1}
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter = บันทึก, Shift+Enter = ขึ้นบรรทัดใหม่
+                if (!isTouch && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  handleQuickSubmit();
+                }
+              }}
+              placeholder="ค่าข้าว 60"
+              enterKeyHint={isTouch ? "enter" : "send"}
+              className="flex-1 min-h-11 px-3 py-2.5 rounded-control bg-white/10 text-base placeholder:text-ink-faint outline-none focus:ring-2 focus:ring-primary resize-none field-sizing-content max-h-40"
+            />
+            <button
+              type="submit"
+              disabled={isLoading || !quickText.trim()}
+              className="min-h-11 px-4 rounded-control bg-primary text-on-primary font-bold text-sm disabled:opacity-50"
+            >
+              {isLoading ? <Loader2 className="animate-spin" size={18} aria-label="กำลังบันทึก" /> : "บันทึก"}
+            </button>
+          </div>
+          <p className="text-xs text-ink-faint mt-2">
+            หลายรายการ: พิมพ์ต่อกัน "ข้าว 60 น้ำ 15" หรือขึ้นบรรทัดใหม่{isTouch ? "" : " (Shift+Enter)"} · รายรับ: ขึ้นต้นด้วย + เช่น "+25000 เงินเดือน"
           </p>
-        </div>
+        </form>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* ฝั่งซ้าย: ฟอร์มกรอกรายการ */}
-          <div className="lg:col-span-2 bg-white p-8 rounded-2xl border border-gray-100 shadow-sm h-fit">
-            <form onSubmit={handleAddItem} className="space-y-6">
-              {/* ประเภท: รายรับ / รายจ่าย */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                  ประเภทรายการ
-                </label>
-                <div className="flex gap-3 p-1 bg-gray-50 border border-gray-100 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => setType("expense")}
-                    className={`flex-1 py-3 text-center rounded-xl font-semibold transition-all text-sm ${
-                      type === "expense"
-                        ? "bg-red-500 text-white shadow-lg shadow-red-100"
-                        : "text-gray-500 hover:bg-gray-100/50 active:scale-[0.98]"
-                    }`}
-                  >
-                    📉 รายจ่าย
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setType("income")}
-                    className={`flex-1 py-3 text-center rounded-xl font-semibold transition-all text-sm ${
-                      type === "income"
-                        ? "bg-primary text-on-primary shadow-lg shadow-primary-soft-strong"
-                        : "text-gray-500 hover:bg-gray-100/50 active:scale-[0.98]"
-                    }`}
-                  >
-                    📈 รายรับ
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">
-                    จำนวนเงิน (บาท)
-                  </label>
-                  <input
-                    type="number"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all text-base font-medium bg-gray-50/20"
-                    required
-                    min="0"
-                    step="0.01"
-                  />
-                  {validate.amount === false && (
-                    <p className="text-red-500 text-xs mt-1">กรุณาระบุจำนวนเงินที่มากกว่า 0</p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">หมวดหมู่</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all bg-gray-50/20"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.name}>
-                        {cat.icon} {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                  {validate.category === false && (
-                    <p className="text-red-500 text-xs mt-1">กรุณาเลือกหมวดหมู่</p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">วันที่</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all bg-gray-50/20 text-gray-700 font-medium"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">
-                  ชื่อรายการ
-                </label>
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="เช่น ค่าข้าวมื้อเที่ยง, ซื้ออุปกรณ์"
-                  rows={2}
-                  className="w-full px-4 py-3.5 border border-gray-200  rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none resize-none transition-all bg-gray-50/20"
-                />
-                {validate.note === false && (
-                  <p className="text-red-500 text-xs mt-1">กรุณาระบุชื่อรายการ</p>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3.5 border-2 border-primary text-primary-ink hover:bg-primary-soft font-bold rounded-xl transition-all active:scale-[0.98]"
-              >
-                ➕ เพิ่มรายการนี้ลงในลิสต์
-              </button>
-            </form>
+        {/* ฟอร์มปกติ: จำนวน → ชื่อ → บันทึก ที่เหลือเดา/ใช้ค่าเดิมให้ */}
+        <form onSubmit={handleFormSubmit} className="bg-white p-5 sm:p-6 rounded-card space-y-5">
+          <div>
+            <label htmlFor="amount" className="block text-sm font-semibold text-ink-mute mb-1">
+              จำนวนเงิน (บาท)
+            </label>
+            <div className="flex items-baseline gap-2 border-b-2 border-hairline focus-within:border-primary transition">
+              <span className="text-3xl font-bold text-ink-mute">฿</span>
+              <input
+                id="amount"
+                ref={amountRef}
+                inputMode="decimal"
+                enterKeyHint="next"
+                autoComplete="off"
+                value={amount}
+                onChange={(e) => {
+                  if (/^[0-9]*\.?[0-9]{0,2}$/.test(e.target.value)) setAmount(e.target.value);
+                }}
+                placeholder="0.00"
+                className="w-full py-2 text-4xl font-extrabold tracking-tight outline-none bg-transparent placeholder:text-ink-faint"
+              />
+            </div>
+            {errors.amount && <p className="text-red-600 text-sm mt-1">กรุณาระบุจำนวนเงินที่มากกว่า 0</p>}
           </div>
 
-          {/* ฝั่งขวา: สรุปรายการในลิสต์และยอดรวม */}
-          <div className="flex flex-col gap-6 h-full justify-between">
-            {/* สรุปภาพรวม */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm h-fit">
-              <h2 className="text-lg font-bold text-gray-800 mb-4 tracking-tight">
-                สรุปยอดรวมในลิสต์
-              </h2>
+          <div>
+            <label htmlFor="note" className="block text-sm font-semibold text-ink-mute mb-2">
+              ชื่อรายการ
+            </label>
+            <input
+              id="note"
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value);
+                const guessed = !categoryPicked && guessCategory(e.target.value);
+                if (guessed && categories.some((c) => c.name === guessed)) setCategory(guessed);
+              }}
+              placeholder="เช่น ค่าข้าวมื้อเที่ยง"
+              enterKeyHint="done"
+              autoComplete="off"
+              className="w-full min-h-12 px-4 border border-hairline-strong rounded-control text-base outline-none focus:border-primary focus:ring-2 focus:ring-primary-soft-strong"
+            />
+            {errors.note && <p className="text-red-600 text-sm mt-1">กรุณาระบุชื่อรายการ</p>}
+          </div>
 
-              <div className="space-y-4 border-b border-gray-100 pb-4 mb-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รายการทั้งหมด</span>
-                  <span className="font-bold text-gray-700">{items.length} รายการ</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รวมรายรับ</span>
-                  <span className="font-bold text-primary-ink">
-                    +฿
-                    {totalIncome.toLocaleString("th-TH", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รวมรายจ่าย</span>
-                  <span className="font-bold text-red-600">
-                    -฿
-                    {totalExpense.toLocaleString("th-TH", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center mb-6">
-                <span className="text-sm font-semibold text-gray-700">คงเหลือสุทธิ</span>
-                <span
-                  className={`text-xl font-extrabold tracking-tight ${
-                    netBalance >= 0 ? "text-primary-ink" : "text-red-600"
-                  }`}
+          <div>
+            <p id="category-label" className="text-sm font-semibold text-ink-mute mb-2">
+              หมวดหมู่ <span className="font-normal">(เดาจากชื่อที่เคยจด)</span>
+            </p>
+            {/* มือถือเลื่อนแนวนอน / จอคอมตัดบรรทัด */}
+            <div
+              role="group"
+              aria-labelledby="category-label"
+              className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible"
+            >
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={category === cat.name}
+                  onClick={() => {
+                    setCategory(cat.name);
+                    setCategoryPicked(true);
+                  }}
+                  className={chip(category === cat.name)}
                 >
-                  ฿
-                  {netBalance.toLocaleString("th-TH", {
-                    minimumFractionDigits: 2,
-                  })}
-                </span>
-              </div>
-
-              {pageError && <p className="text-sm text-red-600">⚠️ {pageError}</p>}
-              <button
-                onClick={handleSubmitAll}
-                disabled={isLoading || items.length === 0}
-                className={`w-full py-4 bg-primary hover:bg-primary-deep text-on-primary rounded-xl font-bold shadow-sm active:scale-[0.98] transition-all flex items-center justify-center text-sm tracking-wide ${
-                  isLoading || items.length === 0 ? "opacity-50 cursor-not-allowed" : ""
-                }`}
-              >
-                {isLoading ? (
-                  <svg
-                    className="animate-spin h-5 w-5 text-white"
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    ></circle>
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
-                ) : (
-                  `บันทึกทั้งหมด (${items.length} รายการ)`
-                )}
-              </button>
+                  {cat.icon} {cat.name}
+                </button>
+              ))}
             </div>
-
-            {/* ลิสต์รายการย่อยที่เพิ่มแล้ว */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex-1 max-h-[350px] overflow-y-auto">
-              <h3 className="text-sm font-bold text-gray-800 mb-4">รายการที่กำลังเพิ่ม</h3>
-
-              {items.length === 0 ? (
-                <div className="text-center py-12 text-gray-400 text-xs">
-                  ยังไม่มีรายการย่อย ลองเพิ่มรายการที่ฟอร์มฝั่งซ้ายมือ
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between p-3 border border-gray-50 bg-gray-50/50 rounded-xl"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div></div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-800">{item.note}</p>
-                          <p className="text-[10px] text-gray-400">
-                            {item.category} • {item.date}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`text-xs font-extrabold ${
-                            item.type === "income" ? "text-primary-ink" : "text-red-600"
-                          }`}
-                        >
-                          {item.type === "income" ? "+" : "-"}฿
-                          {item.amount.toLocaleString("th-TH", {
-                            minimumFractionDigits: 2,
-                          })}
-                        </span>
-                        <button
-                          onClick={() => handleRemoveItem(item.id)}
-                          className="text-red-500 hover:text-red-600 p-1.5 rounded-lg border border-red-100 hover:bg-red-50 transition"
-                          aria-label="ลบรายการ"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            {errors.category && <p className="text-red-600 text-sm mt-1">กรุณาเลือกหมวดหมู่</p>}
           </div>
-        </div>
+
+          {/* ประเภท + วันที่ ซ่อนไว้ ใช้ค่าเดิมเป็นส่วนใหญ่ */}
+          <div className="border-t border-hairline pt-4">
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              aria-expanded={showMore}
+              className="w-full min-h-11 flex justify-between items-center text-sm"
+            >
+              <span>
+                <span className={type === "income" ? "text-primary-ink font-semibold" : "font-semibold"}>
+                  {type === "income" ? "รายรับ" : "รายจ่าย"}
+                </span>{" "}
+                · {dateLabel}
+              </span>
+              <span className="text-primary-ink font-semibold">{showMore ? "ซ่อน" : "เปลี่ยน"}</span>
+            </button>
+            {showMore && (
+              <div className="space-y-3 pt-2">
+                <div role="group" aria-label="ประเภทรายการ" className="flex gap-2">
+                  <button type="button" aria-pressed={type === "expense"} onClick={() => setType("expense")} className={chip(type === "expense")}>
+                    รายจ่าย
+                  </button>
+                  <button type="button" aria-pressed={type === "income"} onClick={() => setType("income")} className={chip(type === "income")}>
+                    รายรับ
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setDate(localDate(0))} className={chip(date === localDate(0))}>
+                    วันนี้
+                  </button>
+                  <button type="button" onClick={() => setDate(localDate(-1))} className={chip(date === localDate(-1))}>
+                    เมื่อวาน
+                  </button>
+                  <label className="flex-1 min-w-40">
+                    <span className="sr-only">เลือกวันที่อื่น</span>
+                    <input
+                      type="date"
+                      value={date}
+                      max={localDate(0)}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="w-full min-h-11 px-3 border border-hairline-strong rounded-full text-sm outline-none focus:border-primary"
+                      required
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {pageError && <p className="text-sm text-red-600">⚠️ {pageError}</p>}
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full min-h-12 bg-primary hover:bg-primary-deep text-on-primary rounded-card font-bold transition flex items-center justify-center text-base disabled:opacity-50"
+          >
+            {isLoading ? <Loader2 className="animate-spin" size={20} aria-label="กำลังบันทึก" /> : "บันทึก"}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="mt-4 min-h-11 text-sm font-semibold text-primary-ink"
+        >
+          ดูรายการทั้งหมด →
+        </button>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-gray-100 bg-white py-6 mt-12 text-center text-xs text-gray-400">
-        จดนิด JodNid &copy; 2026
-      </footer>
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card pl-4 pr-2 py-2 flex items-center justify-between gap-3 shadow-overlay text-sm w-[calc(100%-2rem)] max-w-sm"
+        >
+          <span className="line-clamp-2">{toast.text}</span>
+          {toast.undoToken && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="shrink-0 min-h-10 px-3 rounded-control bg-primary text-on-primary font-bold"
+            >
+              เลิกทำ
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

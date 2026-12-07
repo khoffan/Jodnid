@@ -227,7 +227,10 @@ export const useWebAuthStore = create((set, get) => ({
     const expectedState = sessionStorage.getItem(OAUTH_STATE_KEY);
     sessionStorage.removeItem(OAUTH_STATE_KEY);
     if (!code || !state || state !== expectedState) {
-      return { success: false, error: "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+      return {
+        success: false,
+        error: "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาเข้าสู่ระบบใหม่",
+      };
     }
 
     try {

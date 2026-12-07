@@ -1,18 +1,65 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { Loader2, Plus, X } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
 
-// วันนี้ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
-const todayLocal = () => {
+// วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
+const localDate = (offsetDays = 0) => {
   const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+const todayLocal = () => localDate(0);
+
+const money = (value) => value.toLocaleString("th-TH", { minimumFractionDigits: 2 });
+
+// ปุ่มเลือกแบบเม็ดยา (ประเภท / หมวด / วันที่) — สูง ≥ 44px ให้กดด้วยนิ้วได้
+const chip = (active) =>
+  `shrink-0 min-h-11 px-4 rounded-full text-sm font-semibold border transition ${
+    active
+      ? "bg-canvas-night text-white border-canvas-night"
+      : "bg-white text-ink-secondary border-hairline hover:bg-canvas-soft"
+  }`;
+
+const ItemList = ({ items, onRemove }) =>
+  items.length === 0 ? (
+    <p className="text-center py-8 text-ink-mute text-sm">
+      ยังไม่มีรายการ กรอกแล้วกด "เพิ่มลงลิสต์" ได้หลายรายการก่อนบันทึก
+    </p>
+  ) : (
+    <ul className="divide-y divide-gray-100">
+      {items.map((item) => (
+        <li key={item.id} className="flex items-center gap-3 py-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-ink truncate">{item.note}</p>
+            <p className="text-xs text-ink-mute">
+              {item.category} • {item.date}
+            </p>
+          </div>
+          <span
+            className={`text-sm font-bold ${item.type === "income" ? "text-primary-ink" : "text-ink"}`}
+          >
+            {item.type === "income" ? "+" : "-"}฿{money(item.amount)}
+          </span>
+          <button
+            type="button"
+            onClick={() => onRemove(item.id)}
+            className="w-10 h-10 flex items-center justify-center rounded-lg text-ink-mute hover:text-red-600 hover:bg-red-50"
+            aria-label={`ลบ ${item.note}`}
+          >
+            <X size={18} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
 export default function AddTransactionPage() {
   const navigate = useNavigate();
   const { createTransaction } = useWebTransaction();
+  const amountRef = useRef(null);
   // State สำหรับเก็บรายการที่เพิ่มเข้ามา
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -104,6 +151,8 @@ export default function AddTransactionPage() {
       is_actual_item: false,
       priority: false,
     });
+    // กลับไปช่องจำนวนเงิน — บนมือถือคีย์บอร์ดตัวเลขขึ้นต่อทันที
+    amountRef.current?.focus();
   };
 
   // ลบรายการออกจากลิสต์
@@ -142,268 +191,223 @@ export default function AddTransactionPage() {
     }
   };
 
+  const saveLabel = isLoading ? (
+    <Loader2 className="animate-spin" size={20} aria-label="กำลังบันทึก" />
+  ) : (
+    `บันทึกทั้งหมด (${items.length} รายการ)`
+  );
+  const saveButton = `w-full min-h-12 bg-primary hover:bg-primary-deep text-on-primary rounded-card font-bold transition flex items-center justify-center text-sm disabled:opacity-50 disabled:cursor-not-allowed`;
+
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-800 flex flex-col justify-between">
-      {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full">
-        <div className="mb-8">
-          <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-            จดบันทึกรายการใหม่
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            สามารถเพิ่มรายการย่อยหลายรายการพร้อมกัน และบันทึกในคราวเดียว
+    <div className="min-h-screen text-ink">
+      {/* pb-40 บนมือถือ: เว้นที่ให้แถบบันทึกที่ติดขอบล่าง */}
+      <main className="px-4 sm:px-7 py-6 sm:py-7 pb-40 lg:pb-7">
+        <div className="mb-5">
+          <h1 className="text-2xl font-bold tracking-tight">จดรายการใหม่</h1>
+          <p className="text-sm text-ink-mute mt-1">
+            เพิ่มได้หลายรายการ แล้วบันทึกในครั้งเดียว
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* ฝั่งซ้าย: ฟอร์มกรอกรายการ */}
-          <div className="lg:col-span-2 bg-white p-8 rounded-2xl border border-gray-100 shadow-sm h-fit">
-            <form onSubmit={handleAddItem} className="space-y-6">
-              {/* ประเภท: รายรับ / รายจ่าย */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                  ประเภทรายการ
-                </label>
-                <div className="flex gap-3 p-1 bg-gray-50 border border-gray-100 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => setType("expense")}
-                    className={`flex-1 py-3 text-center rounded-xl font-semibold transition-all text-sm ${
-                      type === "expense"
-                        ? "bg-red-500 text-white shadow-lg shadow-red-100"
-                        : "text-gray-500 hover:bg-gray-100/50 active:scale-[0.98]"
-                    }`}
-                  >
-                    📉 รายจ่าย
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setType("income")}
-                    className={`flex-1 py-3 text-center rounded-xl font-semibold transition-all text-sm ${
-                      type === "income"
-                        ? "bg-primary text-on-primary shadow-lg shadow-primary-soft-strong"
-                        : "text-gray-500 hover:bg-gray-100/50 active:scale-[0.98]"
-                    }`}
-                  >
-                    📈 รายรับ
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">
-                    จำนวนเงิน (บาท)
-                  </label>
-                  <input
-                    type="number"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all text-base font-medium bg-gray-50/20"
-                    required
-                    min="0"
-                    step="0.01"
-                  />
-                  {validate.amount === false && (
-                    <p className="text-red-500 text-xs mt-1">กรุณาระบุจำนวนเงินที่มากกว่า 0</p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">หมวดหมู่</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all bg-gray-50/20"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.name}>
-                        {cat.icon} {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                  {validate.category === false && (
-                    <p className="text-red-500 text-xs mt-1">กรุณาเลือกหมวดหมู่</p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">วันที่</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-4 py-3.5 border border-gray-200 rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none transition-all bg-gray-50/20 text-gray-700 font-medium"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">
-                  ชื่อรายการ
-                </label>
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="เช่น ค่าข้าวมื้อเที่ยง, ซื้ออุปกรณ์"
-                  rows={2}
-                  className="w-full px-4 py-3.5 border border-gray-200  rounded-xl focus:ring-4 focus:ring-primary-soft-strong focus:border-primary outline-none resize-none transition-all bg-gray-50/20"
-                />
-                {validate.note === false && (
-                  <p className="text-red-500 text-xs mt-1">กรุณาระบุชื่อรายการ</p>
-                )}
-              </div>
-
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* ฟอร์มกรอกรายการ */}
+          <form
+            onSubmit={handleAddItem}
+            className="lg:col-span-2 bg-white p-5 sm:p-7 rounded-card space-y-5 h-fit"
+          >
+            <div role="group" aria-label="ประเภทรายการ" className="grid grid-cols-2 p-1 bg-canvas-soft border border-hairline rounded-card">
               <button
-                type="submit"
-                className="w-full py-3.5 border-2 border-primary text-primary-ink hover:bg-primary-soft font-bold rounded-xl transition-all active:scale-[0.98]"
+                type="button"
+                aria-pressed={type === "expense"}
+                onClick={() => setType("expense")}
+                className={`min-h-11 rounded-control text-sm font-semibold transition ${
+                  type === "expense" ? "bg-canvas-night text-white" : "text-ink-mute"
+                }`}
               >
-                ➕ เพิ่มรายการนี้ลงในลิสต์
+                รายจ่าย
               </button>
-            </form>
-          </div>
+              <button
+                type="button"
+                aria-pressed={type === "income"}
+                onClick={() => setType("income")}
+                className={`min-h-11 rounded-control text-sm font-semibold transition ${
+                  type === "income" ? "bg-primary text-on-primary" : "text-ink-mute"
+                }`}
+              >
+                รายรับ
+              </button>
+            </div>
 
-          {/* ฝั่งขวา: สรุปรายการในลิสต์และยอดรวม */}
-          <div className="flex flex-col gap-6 h-full justify-between">
-            {/* สรุปภาพรวม */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm h-fit">
-              <h2 className="text-lg font-bold text-gray-800 mb-4 tracking-tight">
-                สรุปยอดรวมในลิสต์
-              </h2>
+            {/* จำนวนเงินตัวใหญ่ — สิ่งแรกที่กรอก, คีย์บอร์ดตัวเลขบนมือถือ */}
+            <div>
+              <label htmlFor="amount" className="block text-sm font-semibold text-ink-mute mb-1">
+                จำนวนเงิน (บาท)
+              </label>
+              <div className="flex items-baseline gap-2 border-b-2 border-hairline focus-within:border-primary transition">
+                <span className="text-3xl font-bold text-ink-mute">฿</span>
+                <input
+                  id="amount"
+                  ref={amountRef}
+                  inputMode="decimal"
+                  enterKeyHint="next"
+                  autoComplete="off"
+                  value={amount}
+                  onChange={(e) => {
+                    if (/^[0-9]*\.?[0-9]{0,2}$/.test(e.target.value)) setAmount(e.target.value);
+                  }}
+                  placeholder="0.00"
+                  className="w-full py-2 text-4xl font-extrabold tracking-tight outline-none bg-transparent placeholder:text-ink-faint"
+                />
+              </div>
+              {validate.amount === false && (
+                <p className="text-red-600 text-sm mt-1">กรุณาระบุจำนวนเงินที่มากกว่า 0</p>
+              )}
+            </div>
 
-              <div className="space-y-4 border-b border-gray-100 pb-4 mb-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รายการทั้งหมด</span>
-                  <span className="font-bold text-gray-700">{items.length} รายการ</span>
+            <div>
+              <label htmlFor="note" className="block text-sm font-semibold text-ink-mute mb-2">
+                ชื่อรายการ
+              </label>
+              <input
+                id="note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="เช่น ค่าข้าวมื้อเที่ยง"
+                enterKeyHint="done"
+                className="w-full min-h-12 px-4 border border-hairline-strong rounded-control text-base outline-none focus:border-primary focus:ring-2 focus:ring-primary-soft-strong"
+              />
+              {validate.note === false && (
+                <p className="text-red-600 text-sm mt-1">กรุณาระบุชื่อรายการ</p>
+              )}
+            </div>
+
+            <div>
+              <p id="category-label" className="text-sm font-semibold text-ink-mute mb-2">
+                หมวดหมู่
+              </p>
+              {/* มือถือเลื่อนแนวนอน / จอคอมตัดบรรทัด */}
+              <div
+                role="group"
+                aria-labelledby="category-label"
+                className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible"
+              >
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={category === cat.name}
+                    onClick={() => setCategory(cat.name)}
+                    className={chip(category === cat.name)}
+                  >
+                    {cat.icon} {cat.name}
+                  </button>
+                ))}
+              </div>
+              {validate.category === false && (
+                <p className="text-red-600 text-sm mt-1">กรุณาเลือกหมวดหมู่</p>
+              )}
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-ink-mute mb-2">วันที่</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setDate(localDate(0))} className={chip(date === localDate(0))}>
+                  วันนี้
+                </button>
+                <button type="button" onClick={() => setDate(localDate(-1))} className={chip(date === localDate(-1))}>
+                  เมื่อวาน
+                </button>
+                <label className="flex-1 min-w-40">
+                  <span className="sr-only">เลือกวันที่อื่น</span>
+                  <input
+                    type="date"
+                    value={date}
+                    max={todayLocal()}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full min-h-11 px-3 border border-hairline-strong rounded-full text-sm outline-none focus:border-primary"
+                    required
+                  />
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full min-h-12 border-2 border-canvas-night text-ink hover:bg-canvas-soft font-bold rounded-card transition flex items-center justify-center gap-2"
+            >
+              <Plus size={18} aria-hidden="true" /> เพิ่มลงลิสต์
+            </button>
+          </form>
+
+          {/* มือถือ: ลิสต์อยู่ใต้ฟอร์ม */}
+          <section aria-label="รายการที่กำลังเพิ่ม" className="lg:hidden bg-white px-5 py-4 rounded-card">
+            <h2 className="text-sm font-bold mb-1">รายการที่กำลังเพิ่ม ({items.length})</h2>
+            <ItemList items={items} onRemove={handleRemoveItem} />
+          </section>
+
+          {/* จอคอม: สรุป + ลิสต์ฝั่งขวา */}
+          <div className="hidden lg:flex flex-col gap-5">
+            <div className="bg-white p-6 rounded-card">
+              <h2 className="text-base font-bold mb-4">สรุปยอดในลิสต์</h2>
+              <div className="space-y-3 border-b border-hairline pb-4 mb-4 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-ink-mute">รายการทั้งหมด</span>
+                  <span className="font-bold">{items.length} รายการ</span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รวมรายรับ</span>
-                  <span className="font-bold text-primary-ink">
-                    +฿
-                    {totalIncome.toLocaleString("th-TH", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
+                <div className="flex justify-between">
+                  <span className="text-ink-mute">รวมรายรับ</span>
+                  <span className="font-bold text-primary-ink">+฿{money(totalIncome)}</span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">รวมรายจ่าย</span>
-                  <span className="font-bold text-red-600">
-                    -฿
-                    {totalExpense.toLocaleString("th-TH", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
+                <div className="flex justify-between">
+                  <span className="text-ink-mute">รวมรายจ่าย</span>
+                  <span className="font-bold">-฿{money(totalExpense)}</span>
                 </div>
               </div>
-
-              <div className="flex justify-between items-center mb-6">
-                <span className="text-sm font-semibold text-gray-700">คงเหลือสุทธิ</span>
+              <div className="flex justify-between items-center mb-5">
+                <span className="text-sm font-semibold">คงเหลือสุทธิ</span>
                 <span
                   className={`text-xl font-extrabold tracking-tight ${
                     netBalance >= 0 ? "text-primary-ink" : "text-red-600"
                   }`}
                 >
-                  ฿
-                  {netBalance.toLocaleString("th-TH", {
-                    minimumFractionDigits: 2,
-                  })}
+                  {netBalance < 0 ? "-" : ""}฿{money(Math.abs(netBalance))}
                 </span>
               </div>
-
-              {pageError && <p className="text-sm text-red-600">⚠️ {pageError}</p>}
+              {pageError && <p className="text-sm text-red-600 mb-3">⚠️ {pageError}</p>}
               <button
                 onClick={handleSubmitAll}
                 disabled={isLoading || items.length === 0}
-                className={`w-full py-4 bg-primary hover:bg-primary-deep text-on-primary rounded-xl font-bold shadow-sm active:scale-[0.98] transition-all flex items-center justify-center text-sm tracking-wide ${
-                  isLoading || items.length === 0 ? "opacity-50 cursor-not-allowed" : ""
-                }`}
+                className={saveButton}
               >
-                {isLoading ? (
-                  <svg
-                    className="animate-spin h-5 w-5 text-white"
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    ></circle>
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
-                ) : (
-                  `บันทึกทั้งหมด (${items.length} รายการ)`
-                )}
+                {saveLabel}
               </button>
             </div>
 
-            {/* ลิสต์รายการย่อยที่เพิ่มแล้ว */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex-1 max-h-[350px] overflow-y-auto">
-              <h3 className="text-sm font-bold text-gray-800 mb-4">รายการที่กำลังเพิ่ม</h3>
-
-              {items.length === 0 ? (
-                <div className="text-center py-12 text-gray-400 text-xs">
-                  ยังไม่มีรายการย่อย ลองเพิ่มรายการที่ฟอร์มฝั่งซ้ายมือ
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between p-3 border border-gray-50 bg-gray-50/50 rounded-xl"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div></div>
-                        <div>
-                          <p className="text-xs font-bold text-gray-800">{item.note}</p>
-                          <p className="text-[10px] text-gray-400">
-                            {item.category} • {item.date}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`text-xs font-extrabold ${
-                            item.type === "income" ? "text-primary-ink" : "text-red-600"
-                          }`}
-                        >
-                          {item.type === "income" ? "+" : "-"}฿
-                          {item.amount.toLocaleString("th-TH", {
-                            minimumFractionDigits: 2,
-                          })}
-                        </span>
-                        <button
-                          onClick={() => handleRemoveItem(item.id)}
-                          className="text-red-500 hover:text-red-600 p-1.5 rounded-lg border border-red-100 hover:bg-red-50 transition"
-                          aria-label="ลบรายการ"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className="bg-white p-6 rounded-card max-h-[400px] overflow-y-auto">
+              <h3 className="text-sm font-bold mb-1">รายการที่กำลังเพิ่ม</h3>
+              <ItemList items={items} onRemove={handleRemoveItem} />
             </div>
           </div>
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-gray-100 bg-white py-6 mt-12 text-center text-xs text-gray-400">
-        จดนิด JodNid &copy; 2026
-      </footer>
+      {/* มือถือ: แถบบันทึกติดขอบล่าง กดได้ด้วยนิ้วโป้ง */}
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-20 bg-white border-t border-hairline px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+        {pageError && <p className="text-sm text-red-600">⚠️ {pageError}</p>}
+        <div className="flex justify-between text-sm">
+          <span className="text-ink-mute">คงเหลือสุทธิในลิสต์</span>
+          <span className={`font-bold ${netBalance >= 0 ? "text-primary-ink" : "text-red-600"}`}>
+            {netBalance < 0 ? "-" : ""}฿{money(Math.abs(netBalance))}
+          </span>
+        </div>
+        <button
+          onClick={handleSubmitAll}
+          disabled={isLoading || items.length === 0}
+          className={saveButton}
+        >
+          {saveLabel}
+        </button>
+      </div>
     </div>
   );
 }

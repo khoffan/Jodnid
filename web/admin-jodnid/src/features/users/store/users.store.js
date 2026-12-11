@@ -29,22 +29,6 @@ const useUsersStore = create((set, get) => ({
     get().fetchUsers(0);
   },
 
-  toggleBypassMode: async (lineUserId, enabled) => {
-    try {
-      const response = await api.patch("/api/administrator/users/bypass-mode", {
-        line_user_id: lineUserId,
-        enabled,
-      });
-      if (!response.data.success) {
-        return { success: false, error: response.data.message ?? "ไม่สำเร็จ" };
-      }
-      await get().fetchUsers(get().offset);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: errorMessage(err, "ไม่สำเร็จ") };
-    }
-  },
-
   // ซ่อม UserBudget.current_spent เดือนนี้ของผู้ใช้ให้ตรงกับรายการจริง
   syncBudgets: async (lineUserId) => {
     try {

@@ -9,13 +9,8 @@ class Settings(BaseSettings):
     TYPHOON_API_KEY: str
     PORT: int
     DEBUG: bool
-    LINE_CHANNEL_ACCESS_TOKEN: str
-    LINE_CHANNEL_ACCESS_TOKEN_TEST: Optional[str] = None
-    LINE_DATA_API: str
-    LINE_API: str
+    # LINE Login อย่างเดียว (bot / LIFF ถูกตัดไปแล้ว)
     LINE_VERIFY_URL: str
-    LINE_LIFF_ID: str
-    LINE_LIFF_ID_TEST: Optional[str] = None
     LINE_CHANNEL_ID_TEST: Optional[str] = None
     LINE_CHANNEL_SECRET_TEST: Optional[str] = None
     LINE_CHANNEL_ID: Optional[str] = None
@@ -33,13 +28,14 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str
     # Firebase
     FIREBASE_ACCOUNT_KEY: str
-    # Web Push (VAPID) — สร้างด้วย `python scripts/gen_vapid_keys.py`; ไม่ตั้ง = ส่งผ่าน LINE อย่างเดียว
+    # Web Push (VAPID) — สร้างด้วย `python scripts/gen_vapid_keys.py`; ไม่ตั้ง = ไม่มีแจ้งเตือนเลย
     VAPID_PUBLIC_KEY: Optional[str] = None
     VAPID_PRIVATE_KEY: Optional[str] = None
     VAPID_SUBJECT: str = "mailto:admin@jodnid.app"
 
     # ตั้งค่าการโหลดไฟล์ .env
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    # extra="ignore": .env เก่าที่ยังมีค่าของ bot (LINE_CHANNEL_ACCESS_TOKEN ฯลฯ) ไม่ทำให้แอปตายตอน startup
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
 @lru_cache()

@@ -3,10 +3,10 @@
 import json
 from datetime import datetime
 
-import requests
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, desc, select
 
+from core.config_settings import settings
 from model.models import Administrator, SystemConfiguration
 
 
@@ -96,7 +96,7 @@ class DBManagerAdmin:
         return {"success": True, "data": system_configuration}
 
     @staticmethod
-    def get_system_status(session: Session, line_access_token: str = None):
+    def get_system_status(session: Session):
         """
         เช็คสถานะจริงของระบบ ไม่ใช่ค่าคงที่
 
@@ -112,37 +112,27 @@ class DBManagerAdmin:
         except Exception as e:
             database = {"ok": False, "detail": f"Error: {type(e).__name__}"}
 
-        # --- LINE Messaging API ---
-        line_status = {"ok": False, "detail": "No token"}
-        if line_access_token:
-            try:
-                response = requests.get(
-                    "https://api.line.me/v2/bot/info",
-                    headers={"Authorization": f"Bearer {line_access_token}"},
-                    timeout=5,
-                )
-                if response.status_code == 200:
-                    line_status = {"ok": True, "detail": response.json().get("displayName", "Online")}
-                else:
-                    line_status = {"ok": False, "detail": f"HTTP {response.status_code}"}
-            except Exception as e:
-                line_status = {"ok": False, "detail": f"Error: {type(e).__name__}"}
+        # --- Web Push: ช่องทางแจ้งเตือนเดียวที่เหลือ (ไม่ตั้ง VAPID = cron ส่งอะไรไม่ได้เลย) ---
+        web_push = (
+            {"ok": True, "detail": "VAPID ready"}
+            if settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY
+            else {"ok": False, "detail": "VAPID not set"}
+        )
 
-        # --- สวิตช์ฟีเจอร์ (ค่าเริ่มต้นตรงกับที่ webhook ใช้จริง) ---
+        # --- สวิตช์ฟีเจอร์ (ค่าเริ่มต้นตรงกับที่ routes/api_liff_v1.py `ensure_feature` ใช้จริง) ---
         # get_config_value เปิด connection เอง — DB ล่มต้องรายงานว่า "ไม่ทราบ" ไม่ใช่ทำให้ทั้งหน้าพัง
         features = {}
         for key, default in (
             ("is_ocr_active", True),
             ("is_text_active", True),
             ("is_maintenance_mode", False),
-            ("is_web_only_mode", False),
         ):
             try:
                 features[key] = bool(Utilities.get_config_value(key=key, default=default))
             except Exception:
                 features[key] = None
 
-        return {"database": database, "line_api": line_status, "features": features}
+        return {"database": database, "web_push": web_push, "features": features}
 
     @staticmethod
     def get_system_config_data(session: Session):

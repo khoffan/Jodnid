@@ -123,11 +123,6 @@ class DBManagerMonitoring:
         users_onboarded = scalar(
             select(func.count()).select_from(Users).where(Users.is_onboarded == True)  # noqa: E712
         )
-        users_bypass = scalar(
-            select(func.count())
-            .select_from(Users)
-            .where(Users.use_bypass_mode == True)  # noqa: E712
-        )
         users_new = scalar(
             select(func.count()).select_from(Users).where(Users.created_at >= since)
         )
@@ -169,7 +164,6 @@ class DBManagerMonitoring:
             "users": {
                 "total": users_total,
                 "onboarded": users_onboarded,
-                "bypass_mode": users_bypass,
                 "new_in_range": users_new,
             },
             "transactions": {

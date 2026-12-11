@@ -50,23 +50,6 @@ class DBManagerUsers:
         }
 
     @staticmethod
-    def set_user_bypass_mode(session: Session, line_user_id: str, enabled: bool):
-        """
-        เปิด-ปิดโหมดบันทึกด่วนให้ผู้ใช้จากฝั่ง admin
-
-        ใช้ตอนผู้ใช้แจ้งว่าระบบบันทึกยอดผิด จะได้บังคับให้กลับไปกดยืนยันทุกครั้งก่อน
-        """
-        user = session.get(Users, line_user_id)
-        if not user:
-            return {"success": False, "message": "ไม่พบผู้ใช้รายนี้"}
-
-        user.use_bypass_mode = bool(enabled)
-        session.add(user)
-        session.commit()
-        session.refresh(user)
-        return {"success": True, "data": user.dict()}
-
-    @staticmethod
     def get_user(session: Session, line_user_id: str) -> Users | None:
         return session.get(Users, line_user_id)
 
@@ -106,7 +89,7 @@ class DBManagerUsers:
                 return False
 
             # 🛡️ Whitelist: เฉพาะฟิลด์ในโมเดล Users ที่เราอนุญาตให้สลับค่าแบบ PATCH ได้
-            allowed_fields = {"display_name", "email", "picture_url", "use_bypass_mode"}
+            allowed_fields = {"display_name", "email", "picture_url"}
 
             # 2. ตรวจสอบและวนลูปอัปเดตค่าที่ส่งมาจากชิ้นงานฝั่ง Webhook
             has_changes = False

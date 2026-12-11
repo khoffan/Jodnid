@@ -10,7 +10,7 @@ from ai.text_nlp import extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
 from helper.notify import send_web_push
-from helper.utils import LineUtils, Utilities
+from helper.utils import Utilities
 from middleware.line_auth import (
     SESSION_COOKIE,
     ensure_same_user,
@@ -118,10 +118,23 @@ def set_session_cookie(response: Response, token: str) -> None:
     )
 
 
+def ensure_feature(key: str | None = None) -> None:
+    """สวิตช์ใน admin console: ปิดปรับปรุงทั้งระบบ หรือปิดเฉพาะ OCR/ข้อความตอน Typhoon มีปัญหา"""
+    if Utilities.get_config_value(key="is_maintenance_mode", default=False):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="🛠️ ระบบกำลังปรับปรุง กรุณาลองใหม่อีกครั้งภายหลัง",
+        )
+    if key and not Utilities.feature_enabled(key):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="🛠️ ฟีเจอร์นี้ปิดปรับปรุงชั่วคราว จดด้วยการกรอกเองได้ตามปกติ",
+        )
+
+
 class LiffApi:
-    def __init__(self, logger: JodNidLogger, line_access_token: str):
+    def __init__(self, logger: JodNidLogger):
         self.logger = logger
-        self.line_access_token = line_access_token
         self.router = APIRouter(prefix="/api", tags=["LIFF-v1"])
 
     def setup_router(self):
@@ -266,6 +279,7 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
+            ensure_feature()
             user_id = user.get("sub")
             logger.info(
                 module="transaction_add",
@@ -302,7 +316,7 @@ class LiffApi:
                 ],
             }
 
-        # สแกนสลิป/ใบเสร็จบนเว็บ: pipeline เดียวกับรูปที่ส่งใน LINE แต่ยังไม่บันทึกรายการ
+        # สแกนสลิป/ใบเสร็จบนเว็บ: OCR + สกัดรายการ แต่ยังไม่บันทึก (ผู้ใช้ตรวจก่อนกดบันทึก)
         # (def ธรรมดา → รันใน threadpool ไม่บล็อก event loop ระหว่าง OCR)
         # shortcut: ทำจบใน request เดียว ถ้า OCR ช้าเกิน timeout ของ host ให้เปลี่ยนเป็น job + poll
         @router.post("/web/transaction/scan")
@@ -312,6 +326,7 @@ class LiffApi:
             db: Session = Depends(get_session),
         ):
             user_id = ensure_same_user(user)
+            ensure_feature("is_ocr_active")
             image_bytes = file.file.read(MAX_SCAN_BYTES + 1)
             if len(image_bytes) > MAX_SCAN_BYTES:
                 raise HTTPException(status_code=413, detail="รูปใหญ่เกิน 10 MB")
@@ -333,7 +348,7 @@ class LiffApi:
                     status_code=422,
                     detail="อ่านรูปนี้ไม่ได้ ลองใช้รูปใบเสร็จหรือสลิปที่ชัดขึ้น",
                 )
-            saved_path = LineUtils.save_line_image(user_id, image_id, image_bytes)
+            saved_path = Utilities.save_receipt_image(user_id, image_id, image_bytes)
             attachment_id = saved_path and DBManagerTransactions.create_attachment_record(
                 db, user_id=user_id, file_path=saved_path
             )
@@ -366,7 +381,7 @@ class LiffApi:
             user_id = ensure_same_user(user)
             return {"success": DBManagerPush.delete_subscription(db, req.endpoint, user_id)}
 
-        # ปุ่ม "ทดลองส่ง" ในเว็บ — ส่งเฉพาะ Web Push ไม่ตกไป LINE
+        # ปุ่ม "ทดลองส่ง" ในเว็บ
         @router.post("/web/push/test")
         def test_push(user: dict = Depends(get_current_user), db: Session = Depends(get_session)):
             user_id = ensure_same_user(user)
@@ -424,7 +439,7 @@ class LiffApi:
         ):
             return DBManagerForecast.get_month_forecast(db, ensure_same_user(user))
 
-        # ช่องพิมพ์เร็วบนเว็บ: ให้ LLM ตัวเดียวกับ LINE แยกรายการ + เลือกหมวด — ไม่บันทึกอะไร
+        # ช่องพิมพ์เร็วบนเว็บ: ให้ LLM แยกรายการ + เลือกหมวด — ไม่บันทึกอะไร
         # (def ธรรมดา → FastAPI รันใน threadpool ไม่บล็อก event loop ตอนรอ LLM)
         @router.post("/web/transaction/parse")
         def parse_web_transaction(
@@ -433,6 +448,7 @@ class LiffApi:
             db: Session = Depends(get_session),
         ):
             user_id = ensure_same_user(user)
+            ensure_feature("is_text_active")
             extracted = extract_transactions(settings.TYPHOON_API_KEY, req.text, user_id, db)
             items = extracted.get("transactions") if isinstance(extracted, dict) else extracted
             if not isinstance(items, list):

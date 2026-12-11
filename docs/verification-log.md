@@ -12,6 +12,15 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/remove-bot`: ขั้น 7b ตัดโค้ด LINE bot
+
+- `python scripts/verify_pipeline.py` → **52/52** (ลดจาก 65 เพราะลบหัวข้อของ Flex / webhook / bypass /
+  web-only; หัวข้อใหม่: สวิตช์ admin ปิดการสแกน/พิมพ์เร็ว/บันทึกบนเว็บได้จริง → 503 ข้อความไทย)
+- `python -c "import index"` ผ่าน (ไม่มี `linebot` แล้ว), admin `npm run lint` / `npm run build` ผ่าน
+- ยังไม่ได้ลองบน production — ต้อง deploy Render เอง ไม่มี migration
+
+---
+
 ## 2026-12-11 (+07) — `feature/pwa-login-handoff`: login ใน PWA บน iOS
 
 - `python scripts/verify_pipeline.py` → **65/65** (หัวข้อใหม่: ส่งต่อ login 9 กรณี — รหัสผิด, ยืนยันซ้ำ,

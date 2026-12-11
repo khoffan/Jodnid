@@ -7,7 +7,6 @@
 ส่วนที่ต้องยิง API จริง (คุณภาพการอ่านใบเสร็จ) อยู่ที่ scripts/ocr_bench.py แยกต่างหาก
 """
 
-import asyncio
 import io
 import sys
 import time
@@ -297,7 +296,7 @@ def _():
     )
     assert [i["amount"] for i in picked] == [90.0, 270.0], picked
 
-    # ห้ามแก้ dict ต้นฉบับ (raw_data ใน TempTransactions ต้องคงราคาเต็มไว้)
+    # ห้ามแก้ dict ต้นฉบับ (ผลสแกนที่ส่งให้หน้าเว็บต้องคงราคาเต็มไว้)
     items = [dict(i) for i in _SEVEN_ELEVEN_ITEMS] + [dict(discount)]
     resolve_billable(items, 102.0)
     assert items[0]["amount"] == 44.0, "resolve_billable แก้ราคาต้นฉบับ"
@@ -306,121 +305,6 @@ def _():
     assert len(resolved["discounts"]) == 1, resolved["discounts"]
     assert round(sum(i["amount"] for i in resolved["items"]), 2) == 113.0, resolved["items"]
     return f"ผ่าน {len(cases)} รูปแบบ + ปัดเศษ + กระจายข้ามหมวด + ไม่แก้ต้นฉบับ"
-
-
-@check("บิลที่ผู้ใช้เห็นตรงกับยอดที่จะถูกบันทึก")
-def _():
-    from helper.utils import LineUtils
-    from model.db import select_billable_items
-
-    cases = {
-        "ใบแยก VAT": {
-            "grand_total": 269.0,
-            "transactions": [
-                {"item": "เนื้อวัว", "amount": 92.0, "category": "อาหารและเครื่องดื่ม",
-                 "is_actual_item": True, "priority": False},
-                {"item": "ไก่ผัก", "amount": 150.0, "category": "อาหารและเครื่องดื่ม",
-                 "is_actual_item": True, "priority": False},
-                {"item": "น้ำเปล่า", "amount": 9.4, "category": "อาหารและเครื่องดื่ม",
-                 "is_actual_item": True, "priority": False},
-                {"item": "VAT", "amount": 17.6, "category": "อื่นๆ",
-                 "is_actual_item": False, "priority": True},
-            ],
-        },
-        "ใบรวม VAT": {
-            "grand_total": 110.0,
-            "transactions": [
-                {"item": "สินค้า", "amount": 110.0, "category": "ช้อปปิ้งและบันเทิง",
-                 "is_actual_item": True, "priority": False},
-                {"item": "VAT", "amount": 7.2, "category": "อื่นๆ",
-                 "is_actual_item": False, "priority": True},
-            ],
-        },
-        "ใบ 7-Eleven มีส่วนลด": {
-            "grand_total": 102.0,
-            "transactions": [
-                {**item, "category": "อาหารและเครื่องดื่ม"} for item in _SEVEN_ELEVEN_ITEMS
-            ] + [
-                {"item": "ส่วนลดเอ๊ะ", "amount": 11.0, "type": "discount",
-                 "is_actual_item": False, "priority": False},
-                {"item": "บิลนี้ประหยัด", "amount": 11.0, "type": "discount"},
-            ],
-        },
-    }
-
-    details = []
-    for name, data in cases.items():
-        flex = LineUtils.create_dynamic_flex_receipt(data, temp_id="verify")
-        amounts = []
-
-        def walk(node):
-            if isinstance(node, dict):
-                text = node.get("text")
-                # แถวส่วนลดแสดงเป็น "-฿11.00" นับเป็นยอดติดลบ
-                if node.get("type") == "text" and isinstance(text, str) and (
-                    text.startswith("฿") or text.startswith("-฿")
-                ):
-                    amounts.append(float(text.replace("฿", "").replace(",", "").strip()))
-                for value in node.values():
-                    walk(value)
-            elif isinstance(node, list):
-                for value in node:
-                    walk(value)
-
-        walk(flex)
-        header, rows = amounts[0], amounts[1:]
-        saved = sum(
-            float(item["amount"])
-            for item in select_billable_items(data["transactions"], data["grand_total"])[0]
-        )
-        assert abs(sum(rows) - saved) < 0.01, f"{name}: รายการใน Flex {sum(rows)} != ยอดบันทึก {saved}"
-        assert abs(header - saved) < 0.01, f"{name}: หัวบิล {header} != ยอดบันทึก {saved}"
-        details.append(f"{name} ฿{saved:,.2f}")
-
-    return " / ".join(details)
-
-
-@check("Flex ยอดไม่ลงตัว: หัวบิลไม่ถูกบีบให้เท่าใบเสร็จ + เตือน + ปุ่มแก้ไขขึ้นก่อน")
-def _():
-    import json
-
-    from helper.utils import LineUtils
-
-    data = {
-        "grand_total": 102.0,
-        "transactions": _SEVEN_ELEVEN_ITEMS + [
-            {"item": "ภาษีมูลค่าเพิ่ม (VAT)", "amount": 11.0, "is_actual_item": False,
-             "priority": True},
-        ],
-    }
-    flex = LineUtils.create_dynamic_flex_receipt(data, temp_id="verify")
-    header = flex["header"]["contents"][1]["text"]
-    assert header == "฿ 124.00", f"หัวบิล {header} ต้องเป็นยอดที่จะตัดงบจริง ไม่ใช่ 102"
-    assert "⚠️ ยอดไม่ตรงกับใบเสร็จ" in json.dumps(flex, ensure_ascii=False), "ไม่มีข้อความเตือน"
-    first = flex["footer"]["contents"][0]
-    assert first["action"]["label"] == "✏️ แก้ไขรายการ" and first["style"] == "primary", first
-
-    # ยอดลงตัว: ปุ่มยืนยันยังอยู่บนสุดเหมือนเดิม และไม่มีคำเตือน
-    ok = LineUtils.create_dynamic_flex_receipt(
-        {"grand_total": 113.0, "transactions": _SEVEN_ELEVEN_ITEMS}, temp_id="verify"
-    )
-    assert ok["footer"]["contents"][0]["action"]["label"] == "✅ ยืนยันบันทึกรายการ"
-    assert "⚠️" not in json.dumps(ok, ensure_ascii=False)
-
-    # ไม่มี key grand_total (ข้อความสั้น) ต้องไม่ถูกนับว่าไม่ลงตัว
-    text_only = LineUtils.create_dynamic_flex_receipt(
-        {"transactions": [{"item": "ค่าข้าว", "amount": 60}]}, temp_id="verify"
-    )
-    assert "⚠️" not in json.dumps(text_only, ensure_ascii=False), "ข้อความสั้นถูกเตือนผิด"
-    return "หัวบิล ฿124 + เตือน + ปุ่มแก้ไขก่อน / ลงตัวและข้อความสั้นไม่เตือน"
-
-
-# ------------------------------------------------ ด่านบังคับยืนยันก่อนบันทึก
-
-
-class _FakeUser:
-    def __init__(self, bypass: bool):
-        self.use_bypass_mode = bypass
 
 
 class _FakeLogger:
@@ -433,235 +317,6 @@ class _FakeLogger:
 
     def error(self, module, message, user_id=None, payload=None):
         self.errors.append(message)
-
-
-_BAD = {
-    "grand_total": 500.0,
-    "transactions": [
-        {"amount": 92.0, "item": "ก", "is_actual_item": True, "priority": False},
-        {"amount": 7.0, "item": "VAT", "is_actual_item": False, "priority": True},
-    ],
-}
-_GOOD = {
-    "grand_total": 269.0,
-    "transactions": [
-        {"amount": 251.4, "item": "อาหาร", "is_actual_item": True, "priority": False},
-        {"amount": 17.6, "item": "VAT", "is_actual_item": False, "priority": True},
-    ],
-}
-
-
-@check("resolve_confirmation ตัดสินโหมดบันทึกด่วนถูกต้อง")
-def _():
-    from helper.webhook_helper import resolve_confirmation
-
-    cases = [
-        ("bypass ON + ยอดลงตัว", True, _GOOD, True, False),
-        ("bypass ON + ยอดไม่ลงตัว", True, _BAD, False, True),
-        ("bypass ON + ไม่มียอดสุทธิ", True, {"grand_total": None, "transactions": [{"amount": 60}]}, True, False),
-        ("bypass ON + ส่งมาเป็น list", True, [{"amount": 60}], True, False),
-        ("bypass OFF + ยอดไม่ลงตัว", False, _BAD, False, True),
-        ("bypass OFF + ยอดลงตัว", False, _GOOD, False, False),
-    ]
-    for name, bypass, data, expect_skip, expect_review in cases:
-        skip, review = resolve_confirmation(data, _FakeUser(bypass))
-        assert (skip, review) == (expect_skip, expect_review), (
-            f"{name}: ได้ (skip={skip}, review={review})"
-        )
-    return f"ผ่าน {len(cases)} สถานการณ์"
-
-
-def _run_text_flow(user_text: str, extracted, bypass: bool):
-    """เรียก handle_text_message จริงโดยแทน LINE API และ DB ด้วยตัวปลอม"""
-    import helper.webhook_helper as wh
-
-    logger = _FakeLogger()
-    pushes: list = []
-    saved: list = []
-    temps: list = []
-
-    patches = [
-        patch.object(wh.LineUtils, "send_loading_indicator_v3"),
-        patch.object(wh.LineUtils, "send_line_reply_v3"),
-        patch.object(wh.LineUtils, "reply_budget_for_use"),
-        patch.object(wh.LineUtils, "create_dynamic_flex_receipt", return_value={"type": "bubble"}),
-        patch.object(
-            wh.LineUtils,
-            "send_push_notification",
-            side_effect=lambda *a, **k: pushes.append(k.get("content") or a[1]),
-        ),
-        patch.object(wh, "extract_transactions", return_value=extracted),
-        patch.object(
-            wh.DBManagerTransactions,
-            "confirm_and_save_transaction",
-            side_effect=lambda *a, **k: saved.append(k)
-            or {"undo_token": "u", "count": 1, "total": 0.0, "budgets": []},
-        ),
-        patch.object(
-            wh.DBManagerTransactions,
-            "save_temp_transaction",
-            side_effect=lambda *a, **k: temps.append(k) or "temp-1",
-        ),
-    ]
-    for p in patches:
-        p.start()
-    try:
-        asyncio.run(
-            wh.handle_text_message(
-                None, "U1", user_text, "reply", "ltoken", "key", logger, _FakeUser(bypass)
-            )
-        )
-    finally:
-        for p in patches:
-            p.stop()
-    return logger, pushes, saved, temps
-
-
-@check("ข้อความที่ไม่ใช่รายการรับ-จ่าย ตอบคำแนะนำ ไม่ใช่ error")
-def _():
-    logger, pushes, saved, _temps = _run_text_flow("วันนี้อากาศดีจัง", None, True)
-    assert not logger.errors, f"เกิด error ที่ไม่ควรเกิด: {logger.errors}"
-    assert not saved, "ไม่ควรบันทึกอะไรเลย"
-    assert pushes and "ยังไม่เข้าใจ" in pushes[0], f"ควรตอบคำแนะนำ แต่ได้: {pushes}"
-    return "ตอบคำแนะนำวิธีจด"
-
-
-@check("bypass ON + ยอดไม่ลงตัว ต้องไม่บันทึกและต้องเตือน (ข้อความ)")
-def _():
-    logger, pushes, saved, temps = _run_text_flow("ค่าข้าว 500", _BAD, True)
-    warned = any(isinstance(p, str) and "ไม่ตรงกับยอดสุทธิ" in p for p in pushes)
-    assert not saved, "ยังบันทึกทันทีทั้งที่ยอดไม่ลงตัว"
-    assert temps, "ต้องเก็บเป็น TempTransactions รอยืนยัน"
-    assert warned, "ต้องส่งข้อความเตือนผู้ใช้"
-    assert not logger.errors, f"เกิด error: {logger.errors}"
-    return "ไม่บันทึก + เตือน + รอยืนยัน"
-
-
-@check("bypass ON + ยอดลงตัว ยังบันทึกทันทีเหมือนเดิม (ข้อความ)")
-def _():
-    _logger, _pushes, saved, temps = _run_text_flow("ชาบู 269", _GOOD, True)
-    assert saved, "โหมดบันทึกด่วนต้องยังทำงาน"
-    assert not temps, "ไม่ควรเก็บเป็น temp"
-    assert saved[0].get("grand_total") == 269.0, "ต้องส่ง grand_total ไปให้ save ด้วย"
-    return "บันทึกทันที พร้อม grand_total"
-
-
-@check("ข้อความที่ไม่มีรายการยอด > 0 (ยอด 0 / ติดลบ / AI สกัดไม่ได้) ไม่ส่ง Flex ว่าง")
-def _():
-    cases = {
-        "ยอด 0": {"grand_total": None, "transactions": [{"item": "ข้าว", "amount": 0}]},
-        "ติดลบตัวเดียว": {"grand_total": None, "transactions": [{"item": "คืน", "amount": -50}]},
-        "AI สกัดไม่ได้": None,
-    }
-    for name, extracted in cases.items():
-        for bypass in (True, False):
-            logger, pushes, saved, temps = _run_text_flow("ข้าว 0", extracted, bypass)
-            assert not saved and not temps, f"{name} bypass={bypass}: ไม่ควรบันทึก/สร้าง temp"
-            assert any(isinstance(p, str) and "ไม่พบรายการที่จะบันทึก" in p for p in pushes), (
-                f"{name} bypass={bypass}: ต้องบอกผู้ใช้ ได้ {pushes}"
-            )
-            assert not logger.errors, f"{name}: เกิด error {logger.errors}"
-    # ข้อความปกติยังไม่โดนดัก
-    _logger, pushes, saved, _temps = _run_text_flow(
-        "ค่าข้าว 60", {"grand_total": None, "transactions": [{"item": "ค่าข้าว", "amount": 60}]}, True
-    )
-    assert saved and not any("ไม่พบรายการ" in str(p) for p in pushes), pushes
-    return "3 แบบ × bypass เปิด/ปิด = แจ้งผู้ใช้ ไม่บันทึก / 'ค่าข้าว 60' บันทึกปกติ"
-
-
-def _run_image_flow(extracted, bypass: bool):
-    """เรียก handle_image_message จริงโดยแทน LINE API, OCR และ DB ด้วยตัวปลอม"""
-    import helper.webhook_helper as wh
-
-    logger = _FakeLogger()
-    pushes: list = []
-    saved: list = []
-    temps: list = []
-
-    patches = [
-        patch.object(wh.LineUtils, "send_loading_indicator_v3"),
-        patch.object(wh.LineUtils, "send_line_reply_v3"),
-        patch.object(wh.LineUtils, "reply_budget_for_use"),
-        patch.object(wh.LineUtils, "get_content_line", return_value=b"fake-image"),
-        patch.object(wh.LineUtils, "save_line_image", return_value="uploads/fake.jpg"),
-        patch.object(wh.LineUtils, "create_dynamic_flex_receipt", return_value={"type": "bubble"}),
-        patch.object(
-            wh.LineUtils,
-            "send_push_notification",
-            side_effect=lambda *a, **k: pushes.append(k.get("content") or a[1]),
-        ),
-        patch.object(wh.Utilities, "pre_process_image_file", return_value=b"fake-image"),
-        patch.object(wh, "extract_text_from_image", return_value={"success": True, "text": extracted}),
-        patch.object(wh.DBManagerTransactions, "create_attachment_record", return_value="att-1"),
-        patch.object(
-            wh.DBManagerTransactions,
-            "confirm_and_save_transaction",
-            side_effect=lambda *a, **k: saved.append(k)
-            or {"undo_token": "u", "count": 1, "total": 0.0, "budgets": []},
-        ),
-        patch.object(
-            wh.DBManagerTransactions,
-            "save_temp_transaction",
-            side_effect=lambda *a, **k: temps.append(k) or "temp-1",
-        ),
-    ]
-    for p in patches:
-        p.start()
-    try:
-        asyncio.run(
-            wh.handle_image_message(
-                None, "U1", "msg-1", "reply", "ltoken", "key", logger, _FakeUser(bypass)
-            )
-        )
-    finally:
-        for p in patches:
-            p.stop()
-    return logger, pushes, saved, temps
-
-
-@check("bypass ON + ยอดไม่ลงตัว ต้องไม่บันทึกและต้องเตือน (รูป)")
-def _():
-    logger, pushes, saved, temps = _run_image_flow(_BAD, True)
-    warned = any(isinstance(p, str) and "ไม่ตรงกับยอดสุทธิ" in p for p in pushes)
-    assert not saved, "ยังบันทึกทันทีทั้งที่ยอดไม่ลงตัว"
-    assert temps and warned, "ต้องเก็บเป็น temp และเตือนผู้ใช้"
-    assert not logger.errors, f"เกิด error: {logger.errors}"
-    return "ไม่บันทึก + เตือน + รอยืนยัน"
-
-
-@check("bypass ON + ยอดลงตัว บันทึกทันทีพร้อมไฟล์แนบ (รูป)")
-def _():
-    _logger, _pushes, saved, temps = _run_image_flow(_GOOD, True)
-    assert saved and not temps, "โหมดบันทึกด่วนต้องยังทำงาน"
-    assert saved[0].get("grand_total") == 269.0, "ต้องส่ง grand_total ไปด้วย"
-    assert saved[0].get("attachment_id") == "att-1", "ต้องผูกไฟล์แนบไปด้วย"
-    return "บันทึกทันที + ผูก attachment"
-
-
-@check("รูปที่ไม่มีรายการยอด > 0: เก็บ temp ผูกรูป + Flex มีแค่ปุ่มเพิ่มเอง ไม่มีปุ่มยืนยัน")
-def _():
-    import json
-
-    from helper.utils import LineUtils
-
-    zero_only = {
-        "grand_total": None,
-        "transactions": [{"item": "M-Stamp", "amount": 0}, {"item": "สิทธิ์แลก", "amount": 0}],
-    }
-    for bypass in (True, False):
-        logger, pushes, saved, temps = _run_image_flow(zero_only, bypass)
-        assert not saved, f"bypass={bypass}: ห้ามบันทึกทันที"
-        assert len(temps) == 1 and temps[0].get("attachment_id") == "att-1", temps
-        flex = json.dumps(pushes, ensure_ascii=False)
-        assert "ไม่พบรายการในรูปนี้" in flex and "✏️ เพิ่มรายการเอง" in flex, pushes
-        assert "ยืนยันบันทึก" not in flex, "ต้องไม่มีปุ่มยืนยัน"
-        assert not logger.errors, logger.errors
-
-    flex = LineUtils.create_no_items_flex("t-1")
-    buttons = flex["footer"]["contents"]
-    assert buttons[0]["action"]["uri"].endswith("?path=/edit-temp/t-1"), buttons[0]
-    assert buttons[1]["action"]["data"] == "action=cancel&temp_id=t-1", buttons[1]
-    return "bypass เปิด/ปิด: ไม่บันทึก, temp ผูก att-1, ปุ่มเพิ่มเอง + ยกเลิก"
 
 
 # ----------------------------------------------------------- Admin console
@@ -705,7 +360,7 @@ class _FakeSession:
 def _admin_routes():
     from routes.api_administrator_v1 import AdministratorAPIs
 
-    api = AdministratorAPIs(logger=_FakeLogger(), line_access_token="fake-token")
+    api = AdministratorAPIs(logger=_FakeLogger())
     api.setup_router()
     return api.router.routes
 
@@ -753,7 +408,7 @@ def _():
     from middleware.line_auth import get_current_user
     from routes.api_liff_v1 import LiffApi
 
-    api = LiffApi(logger=_FakeLogger(), line_access_token="fake-token")
+    api = LiffApi(logger=_FakeLogger())
     api.setup_router()
     unprotected = []
     for route in api.router.routes:
@@ -999,110 +654,73 @@ def _():
     return "คืน success=False พร้อมข้อความภาษาไทย"
 
 
-@check("get_system_status ไม่ล้มแม้ DB และ LINE API ใช้ไม่ได้")
+@check("get_system_status ไม่ล้มแม้ DB ใช้ไม่ได้ และบอกว่า Web Push พร้อมไหม")
 def _():
+    from core.config_settings import settings
     from model.db import DBManagerAdmin
 
     class _BrokenSession:
         def exec(self, _statement):
             raise RuntimeError("database is down")
 
-    status = DBManagerAdmin.get_system_status(_BrokenSession(), line_access_token=None)
+    with patch.object(settings, "VAPID_PRIVATE_KEY", None):
+        status = DBManagerAdmin.get_system_status(_BrokenSession())
     assert status["database"]["ok"] is False, "ต้องรายงานว่า DB ล่ม ไม่ใช่โยน exception"
-    assert status["line_api"]["ok"] is False, "ไม่มี token ต้องรายงานว่าใช้ไม่ได้"
+    assert status["web_push"]["ok"] is False, "ไม่มี VAPID ต้องรายงานว่าใช้ไม่ได้"
     assert set(status["features"]) == {
         "is_ocr_active",
         "is_text_active",
         "is_maintenance_mode",
-        "is_web_only_mode",
     }, status["features"]
     return "รายงานสถานะครบโดยไม่ล้ม"
 
 
 @check("feature_enabled ค่าเริ่มต้นเป็นเปิดเสมอ")
 def _():
-    import helper.webhook_helper as wh
+    from helper.utils import Utilities
 
-    with patch.object(wh.Utilities, "get_config_value", side_effect=lambda key, default: default):
-        assert wh.feature_enabled("is_ocr_active") is True, "ยังไม่ได้สร้าง config ต้องถือว่าเปิด"
+    with patch.object(Utilities, "get_config_value", side_effect=lambda key, default: default):
+        assert Utilities.feature_enabled("is_ocr_active") is True, "ยังไม่ได้สร้าง config ต้องถือว่าเปิด"
 
-    with patch.object(wh.Utilities, "get_config_value", return_value=False):
-        assert wh.feature_enabled("is_ocr_active") is False, "ตั้งเป็น false ต้องปิด"
+    with patch.object(Utilities, "get_config_value", return_value=False):
+        assert Utilities.feature_enabled("is_ocr_active") is False, "ตั้งเป็น false ต้องปิด"
 
     return "ไม่มี config = เปิด / false = ปิด"
 
 
-def _run_webhook_event(message: dict, disabled_key: str | None):
-    """เรียก process_webhook_event จริง โดยปิดสวิตช์ฟีเจอร์ที่ระบุ"""
-    import helper.webhook_helper as wh
-
-    logger = _FakeLogger()
-    pushes: list = []
-    handled: list = []
-
-    def fake_config(key, default=None):
-        if key == disabled_key:
-            return False
-        return default if default is not None else True
-
-    async def record_text(*_a, **_k):
-        handled.append("text")
-
-    async def record_image(*_a, **_k):
-        handled.append("image")
-
-    patches = [
-        patch.object(wh.LineUtils, "get_line_profile", return_value={"displayName": "ผู้ใช้ทดสอบ"}),
-        patch.object(wh.DBManagerUsers, "get_or_create_user", return_value=_FakeUser(False)),
-        patch.object(wh.Utilities, "get_config_value", side_effect=fake_config),
-        patch.object(wh, "handle_text_message", side_effect=record_text),
-        patch.object(wh, "handle_image_message", side_effect=record_image),
-        patch.object(
-            wh.LineUtils,
-            "send_push_notification",
-            side_effect=lambda *a, **k: pushes.append(k.get("content") or a[1]),
-        ),
-    ]
-    for p in patches:
-        p.start()
-    try:
-        asyncio.run(
-            wh.process_webhook_event(
-                None,
-                {"type": "message", "message": message},
-                "U1",
-                "reply",
-                "ltoken",
-                "key",
-                logger,
-            )
-        )
-    finally:
-        for p in patches:
-            p.stop()
-    return pushes, handled
-
-
-@check("ปิดสวิตช์ OCR แล้ว webhook ต้องไม่ประมวลผลรูป")
+@check("สวิตช์ใน admin ปิดการสแกน/พิมพ์เร็ว/บันทึกบนเว็บได้จริง (503 ข้อความไทย)")
 def _():
-    pushes, handled = _run_webhook_event({"type": "image", "id": "m1"}, "is_ocr_active")
-    assert not handled, "ยังเรียก handler ทั้งที่ปิดสวิตช์แล้ว"
-    assert any("ปิดปรับปรุงชั่วคราว" in str(p) for p in pushes), f"ต้องแจ้งผู้ใช้: {pushes}"
+    import inspect
 
-    pushes, handled = _run_webhook_event({"type": "image", "id": "m1"}, None)
-    assert handled == ["image"], "เปิดสวิตช์แล้วต้องประมวลผลตามปกติ"
-    return "ปิด=ไม่ประมวลผล+แจ้งผู้ใช้ / เปิด=ทำงานปกติ"
+    from fastapi import HTTPException
 
+    from routes import api_liff_v1 as liff
 
-@check("ปิดสวิตช์ข้อความแล้ว webhook ต้องไม่ประมวลผลข้อความ")
-def _():
-    pushes, handled = _run_webhook_event({"type": "text", "text": "ค่าข้าว 60"}, "is_text_active")
-    assert not handled, "ยังเรียก handler ทั้งที่ปิดสวิตช์แล้ว"
-    assert any("ปิดปรับปรุงชั่วคราว" in str(p) for p in pushes), f"ต้องแจ้งผู้ใช้: {pushes}"
+    def status_of(flags, key):
+        with patch.object(liff.Utilities, "get_config_value",
+                          side_effect=lambda key, default=None: flags.get(key, default)):
+            try:
+                liff.ensure_feature(key)
+                return 200
+            except HTTPException as e:
+                assert "ปรับปรุง" in e.detail, e.detail
+                return e.status_code
 
-    pushes, handled = _run_webhook_event({"type": "text", "text": "ค่าข้าว 60"}, None)
-    assert handled == ["text"], "เปิดสวิตช์แล้วต้องประมวลผลตามปกติ"
-    return "ปิด=ไม่ประมวลผล+แจ้งผู้ใช้ / เปิด=ทำงานปกติ"
+    assert status_of({}, "is_ocr_active") == 200, "ไม่มี config ต้องใช้ได้"
+    assert status_of({"is_ocr_active": False}, "is_ocr_active") == 503
+    assert status_of({"is_ocr_active": False}, "is_text_active") == 200, "ปิด OCR ไม่กระทบข้อความ"
+    assert status_of({"is_text_active": False}, "is_text_active") == 503
+    assert status_of({"is_maintenance_mode": True}, None) == 503, "ปิดปรับปรุงต้องหยุดการบันทึก"
+
+    # route ต้องเรียกสวิตช์ของตัวเองจริง
+    src = inspect.getsource(liff.LiffApi.setup_router)
+    for route, call in [("scan_web_receipt", 'ensure_feature("is_ocr_active")'),
+                        ("parse_web_transaction", 'ensure_feature("is_text_active")'),
+                        ("add_transaction", "ensure_feature()")]:
+        body = src[src.index(f"def {route}("):]
+        body = body[: body.index("@router.")]
+        assert call in body, f"{route} ไม่ได้เรียก {call}"
+    return "ปิด OCR/ข้อความ/ปิดปรับปรุง = 503, เปิด = ปกติ, route เรียกครบ 3 จุด"
 
 
 # ---------------------------------------------------------------------------
@@ -1174,13 +792,12 @@ def _():
     return "อาหาร 0→150 (100 + กาแฟ 50), เดินทาง 321→0, ไม่นับรายรับ/เดือนอื่น"
 
 
-@check("ยืนยันบิลที่มีส่วนลด: ตัดงบหลังหักส่วนลด และ undo คืนงบครบ")
+@check("บันทึกบิลที่มีส่วนลดจากหน้าสแกน: ตัดงบหลังหักส่วนลด และ undo คืนงบครบ")
 def _():
     from sqlmodel import select
 
-    from helper.webhook_helper import confirme_data_from_edit
-    from model.db import DBManagerTransactions, build_temp_edit_view
-    from model.models import TempTransactions, Transactions, UserBudget
+    from model.db import DBManagerTransactions, build_temp_edit_view, merge_edit_discounts
+    from model.models import Transactions, UserBudget
 
     raw = {
         "grand_total": 102.0,
@@ -1191,36 +808,23 @@ def _():
 
     def spent_of(s, food_id):
         s.expire_all()
-        # current_spent เป็น float สะสม (พฤติกรรมเดิม แสดงผลด้วย :,.2f) จึงเทียบหลังปัด 2 ตำแหน่ง
+        # current_spent เป็น float สะสม (แสดงผลด้วย :,.2f) จึงเทียบหลังปัด 2 ตำแหน่ง
         budget = s.exec(select(UserBudget).where(UserBudget.category_id == food_id)).first()
         return round(budget.current_spent, 2)
 
     with _sqlite_session() as s:
         _now, food_id, _travel_id = _seed_budget_world(s)
-        # กดยืนยันจาก Flex
-        temp = TempTransactions(user_id="U_A", raw_data=raw)
-        s.add(temp)
-        s.commit()
-        result = DBManagerTransactions.confirm_and_save_transaction(s, temp_id=temp.id)
-        assert round(result["total"], 2) == 102.0 and result["total_matched"] is True, result
+        # หน้าสแกนได้ view → ผู้ใช้กดบันทึก ส่ง items + discounts กลับมา (เหมือน /web/transaction/add)
+        view = build_temp_edit_view(raw)
+        items = merge_edit_discounts(view["items"], view["discounts"])
+        result = DBManagerTransactions.confirm_and_save_transaction(s, user_id="U_A", items=items)
+        assert round(result["total"], 2) == 102.0, result
         assert spent_of(s, food_id) == 102.0, f"งบอาหารต้องเป็น 102 ได้ {spent_of(s, food_id)}"
         rows = s.exec(select(Transactions).where(Transactions.undo_token == result["undo_token"])).all()
         assert len(rows) == 5 and all(r.amount > 0 for r in rows), [r.amount for r in rows]
         assert DBManagerTransactions.undo_transaction(s, "U_A", result["undo_token"])
         assert spent_of(s, food_id) == 0.0, f"undo แล้วต้องคืนเป็น 0 ได้ {spent_of(s, food_id)}"
-
-        # บันทึกผ่านหน้าแก้ไข (ส่ง discounts กลับมา)
-        temp2 = TempTransactions(user_id="U_A", raw_data=raw)
-        s.add(temp2)
-        s.commit()
-        view = build_temp_edit_view(temp2.raw_data)
-        with patch("helper.webhook_helper.LineUtils.send_push_notification"):
-            saved = confirme_data_from_edit(
-                s, temp2.id, "U_A", view["items"], _FakeLogger(), discounts=view["discounts"]
-            )
-        assert saved is True, saved
-        assert spent_of(s, food_id) == 102.0, f"หน้าแก้ไข: งบอาหารต้องเป็น 102 ได้ {spent_of(s, food_id)}"
-    return "Flex ฿102 → undo ฿0 / หน้าแก้ไข ฿102"
+    return "บันทึก ฿102 → undo ฿0"
 
 
 @check("หน้า overview อ่านอย่างเดียว ไม่เขียนทับ current_spent")
@@ -1641,7 +1245,7 @@ def _():
     return "ผ่าน 9 กรณี"
 
 
-@check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ส่งไม่ถึงตกไป LINE")
+@check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ไม่มีเครื่อง = ไม่ถึง")
 def _():
     import base64
     import json
@@ -1679,9 +1283,6 @@ def _():
         assert json.loads(plain) == {"title": "ทดสอบ", "body": "งบ"}, plain
         assert sent["headers"]["authorization"].startswith("vapid t="), "ไม่มี VAPID JWT"
 
-        line_calls = []
-        old_line = notify.LineUtils.send_push_notification
-        notify.LineUtils.send_push_notification = lambda uid, **kw: line_calls.append(uid) or True
         codes = iter([])
         old_send = notify.send_web_push
         notify.send_web_push = lambda s, payload: next(codes)
@@ -1690,10 +1291,11 @@ def _():
                 _seed_web_world(session)
                 DBManagerPush.save_subscription(session, "U_A", "https://p/1", "k", "a")
                 codes = iter([201])
-                assert notify.notify_user(session, "U_A", title="t", body="b") and not line_calls
+                assert notify.notify_user(session, "U_A", title="t", body="b") is True
                 codes = iter([410])
-                assert notify.notify_user(session, "U_A", title="t", body="b") and line_calls == ["U_A"]
+                assert notify.notify_user(session, "U_A", title="t", body="b") is False
                 assert DBManagerPush.get_subscriptions(session, "U_A") == [], "410 แล้วไม่ลบ"
+                assert notify.notify_user(session, "U_A", title="t", body="b") is False, "ไม่มีเครื่อง"
                 # เครื่องเดิมเปลี่ยนบัญชี → ย้ายไปเป็นของคนใหม่ ไม่ซ้ำ
                 DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")
                 DBManagerPush.save_subscription(session, "U_B", "https://p/2", "k", "a")
@@ -1701,33 +1303,10 @@ def _():
                 assert len(DBManagerPush.get_subscriptions(session, "U_B")) == 1
                 assert not DBManagerPush.delete_subscription(session, "https://p/2", "U_A")
         finally:
-            notify.LineUtils.send_push_notification = old_line
             notify.send_web_push = old_send
     finally:
         pywebpush.requests.post, settings.VAPID_PRIVATE_KEY = old_post, old_key
-    return "ถอดรหัสตรง, 201 ไม่ส่ง LINE, 410 ลบแล้วตกไป LINE, ย้ายเจ้าของ endpoint"
-
-
-@check("โหมดย้ายไปเว็บ: bot ตอบลิงก์เว็บด้วย reply ไม่จดและไม่เข้า background")
-def _():
-    from fastapi import BackgroundTasks
-
-    import index
-
-    replies = []
-    flags = {"is_web_only_mode": True}
-    tasks = BackgroundTasks()
-    event = {"type": "message", "replyToken": "r1", "source": {"userId": "U_A"},
-             "message": {"type": "text", "text": "ค่าข้าว 60"}}
-    with patch.object(index.Utilities, "get_config_value",
-                      side_effect=lambda key, default: flags.get(key, default)),          patch.object(index.LineUtils, "send_line_reply_v3",
-                      side_effect=lambda **kw: replies.append(kw["text"])),          patch.object(index.LineUtils, "send_push_notification",
-                      side_effect=AssertionError("ห้ามใช้ push")),          patch.object(index.DBManagerUsers, "get_user_onboarding_status",
-                      side_effect=AssertionError("ไม่ควรไปถึงด่าน onboarding")):
-        asyncio.run(index.line_webhook(index.LineWebhook(destination="x", events=[event]), tasks))
-    assert len(replies) == 1 and "/add?webapp=true" in replies[0], replies
-    assert not tasks.tasks, "ยังส่งเข้า background ไปจด"
-    return "ตอบลิงก์ 1 ข้อความ, ไม่จด"
+    return "ถอดรหัสตรง, 201 ถึง, 410 ลบ subscription, ไม่มีเครื่อง = ไม่ถึง, ย้ายเจ้าของ endpoint"
 
 
 @check("รายการประจำ: จดเมื่อถึงวัน เดือนละครั้ง ไม่จดย้อนตอนสร้าง และลบของคนอื่นไม่ได้")
@@ -1863,7 +1442,7 @@ def _():
              "source_type": "web"},
         ]
         result = DBManagerTransactions.confirm_and_save_transaction(
-            s, temp_id=None, user_id="U_A", edit=False, items=items
+            s, user_id="U_A", edit=False, items=items
         )
         token = result["undo_token"]
         assert _spent(s, food_id) == 160, "รายจ่ายไม่ถูกตัดงบ / รายรับไปตัดงบ"
@@ -1995,43 +1574,21 @@ def _():
 
 @check("ข้อความเตือนจาก cron แสดงเฉพาะหมวดเสี่ยง และไม่ส่งอะไรเลยถ้างบปลอดภัยทุกหมวด")
 def _():
-    from helper.utils import LineUtils
+    from helper.utils import Utilities
     from model.db import DBManagerForecast
 
     with _sqlite_session() as s:
         now, *_ids = _seed_forecast_world(s)
         fc = DBManagerForecast.get_month_forecast(s, "U_F", now=now)
-    text = LineUtils.create_forecast_text(fc, only_risky=True)
+    text = Utilities.create_forecast_text(fc, only_risky=True)
     assert text.startswith("⚠️") and "อาหาร" in text and "เดินทาง" in text, text
     assert "ช้อปปิ้ง" not in text, "หมวดที่ปลอดภัยไม่ควรโผล่ในข้อความเตือน"
     assert "ลดลงวันละ ~65 บาท" in text, text  # (7,300 - 6,000) / 20
     safe = {**fc, "categories": [c for c in fc["categories"] if c["status"] == "ok"]}
-    assert LineUtils.create_forecast_text(safe, only_risky=True) is None
-    full = LineUtils.create_forecast_text(fc)
+    assert Utilities.create_forecast_text(safe, only_risky=True) is None
+    full = Utilities.create_forecast_text(fc)
     assert "ช้อปปิ้ง" in full and "รวมคาดว่า" in full, full
     return "เตือน 2 หมวด, แนะนำลดวันละ 65, งบปลอดภัย → ไม่ส่ง"
-
-
-@check("พิมพ์ 'คาดการณ์' ตอบยอดคาดการณ์ทันที ไม่เรียก LLM และไม่ตอบ 'ยังไม่เข้าใจ' ซ้ำ")
-def _():
-    import helper.webhook_helper as wh
-
-    canned = {"days_left": 5, "rate_days": 28, "total_projected": 900.0, "total_budget": None,
-              "categories": [{"category_id": 1, "name": "อาหาร", "icon": "🍜", "spent": 500.0,
-                              "daily_rate": 80.0, "projected": 900.0, "budget": None,
-                              "status": "no_budget"}]}
-    with patch.object(wh.DBManagerForecast, "get_month_forecast", return_value=canned) as fc,             patch.object(wh, "is_transaction_message") as llm:
-        logger, pushes, saved, _t = _run_text_flow("ขอดูคาดการณ์หน่อย", None, False)
-        assert fc.called and not llm.called and not saved, "ต้องไม่เรียก LLM/ไม่บันทึก"
-        assert len(pushes) == 1 and "คาดการณ์" in pushes[0], pushes
-        _l, _p, saved2, temps2 = _run_text_flow(
-            "ค่าเช่าสิ้นเดือน 500", {"grand_total": None, "transactions": [
-                {"item": "ค่าเช่า", "amount": 500.0, "is_actual_item": True, "priority": False}]},
-            False,
-        )
-        assert fc.call_count == 1, "ข้อความที่มีตัวเลขต้องไปเส้นทางจดรายการ"
-        assert temps2, "'ค่าเช่าสิ้นเดือน 500' ต้องถูกจดเป็นรายการ"
-    return "ตอบ 1 ข้อความ / 'ค่าเช่าสิ้นเดือน 500' ยังจดตามปกติ"
 
 
 @check("สถิติรายเดือนสำหรับ AI: รวมชื่อ 'ค่าข้าว'/'ข้าว' และ LLM ล่มคืน None ไม่ทำ cron พัง")

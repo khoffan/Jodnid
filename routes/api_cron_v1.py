@@ -9,8 +9,7 @@ from core.config_settings import settings
 from helper.logger import JodNidLogger
 from helper.notify import notify_user
 
-# function
-from helper.utils import LineUtils, Utilities
+from helper.utils import Utilities
 from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast, DBManagerRecurring
 from model.models import get_session
 
@@ -25,15 +24,10 @@ async def verify_cron_token(token: str = Security(header_scheme)):
 
 
 class CronAPis:
-    def __init__(
-        self,
-        logger: JodNidLogger,
-        line_access_token: str,
-    ):
+    def __init__(self, logger: JodNidLogger):
         self.router = APIRouter(
             prefix="/api/cron", tags=["Cron"], dependencies=[Depends(verify_cron_token)]
         )
-        self.line_access_token = line_access_token
         self.logger = logger
 
     def setup_router(self):
@@ -73,14 +67,13 @@ class CronAPis:
             warned = []
             for user_id in user_ids:
                 forecast = DBManagerForecast.get_month_forecast(db, user_id, now=now)
-                text = LineUtils.create_forecast_text(forecast, only_risky=True)
+                text = Utilities.create_forecast_text(forecast, only_risky=True)
                 if text and notify_user(
                     db,
                     user_id,
                     title="⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน",
                     body=text.split("\n", 1)[1].strip(),
                     url="/overview",
-                    line_content=text,
                 ):
                     warned.append(user_id)
             logger.info(
@@ -106,8 +99,6 @@ class CronAPis:
                         user_id,
                         title="📝 วันนี้ยังไม่ได้จดเลยนะ",
                         body="อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
-                        line_content="📝 วันนี้ยังไม่ได้บันทึกรายการเลยนะ อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
-                        alt_text="เตือนบันทึกรายจ่ายวันนี้",
                     )
                     count_reminded += 1
                     logger.info(
@@ -146,27 +137,16 @@ class CronAPis:
                 print(f"Monthly summary for user {user_id}: {data}")
 
                 if data["total_amount"] > 0:
-                    flex_content = LineUtils.create_summary_flex(
-                        title="📊 สรุปรายงานรายเดือน",
-                        data=data,
-                        current_month_spent=data.get("remaining_budget", 0.0),
-                        total_budget=data.get("total_budget", 0.0),
-                    )
-
-                    # Web Push เป็นข้อความสั้น + ลิงก์ไปหน้าสรุป, ตกไป LINE ส่ง Flex เดิม
                     notify_user(
                         db,
                         user_id,
                         title="📊 สรุปรายงานรายเดือน",
                         body=f"เดือนนี้ใช้ไป {data['total_amount']:,.0f} บาท แตะเพื่อดูรายละเอียด",
                         url="/summary/monthly",
-                        line_content=flex_content,
-                        alt_text="สรุปยอดรายเดือน",
                     )
                     processed_count += 1
 
-                    # คำแนะนำจาก AI เป็นของเสริม — เรียกไม่สำเร็จก็ข้าม
-                    # ไม่กระทบ Flex สรุปที่ส่งไปแล้ว
+                    # คำแนะนำจาก AI เป็นของเสริม — เรียกไม่สำเร็จก็ข้าม ไม่กระทบสรุปที่ส่งไปแล้ว
                     stats = DBManagerForecast.get_month_insight_stats(
                         db, user_id, now.month, now.year
                     )
@@ -178,7 +158,6 @@ class CronAPis:
                             title="💡 จดนิดชวนดูเดือนนี้",
                             body=insight,
                             url="/summary/monthly",
-                            alt_text="คำแนะนำประจำเดือน",
                         )
                     else:
                         logger.error(

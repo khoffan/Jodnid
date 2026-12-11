@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import LoginPage from "../features/webapp/auth/pages/LoginPage";
 import AuthGuard from "../common/guard/AuthGuard";
@@ -11,6 +11,7 @@ import { OverviewPage } from "../features/dashboard/pages/OverviewPage";
 import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
 import { clearSharedImage } from "../common/lib/pwa";
+import { homePath } from "../common/lib/homePath";
 import { usePushStore } from "../features/webapp/push/store/push.store";
 import { RecurringPage } from "../features/webapp/recurring/pages/RecurringPage";
 import { TrendsPage } from "../features/webapp/trends/pages/TrendsPage";
@@ -23,6 +24,15 @@ import {
 export default function WebPage() {
   const { userId, logout, isAuth } = useWebAuthStore();
   const navigate = useNavigate();
+
+  // มือถือเปิดแอปที่ "/" → ไปหน้าจดเลย (เฉพาะตอนเปิด ปุ่ม "ดูรายการทั้งหมด" ยังพากลับ "/" ได้)
+  // navigate เปลี่ยนตัวทุกครั้งที่ path เปลี่ยน → ใช้ ref กันไม่ให้เด้งซ้ำ
+  const checkedHome = useRef(false);
+  useEffect(() => {
+    if (checkedHome.current) return;
+    checkedHome.current = true;
+    if (window.location.pathname === "/" && homePath() !== "/") navigate(homePath(), { replace: true });
+  }, [navigate]);
 
   // ส่งรายการที่จดตอนออฟไลน์: ตอนเข้าแอป และทุกครั้งที่เน็ตกลับมา
   useEffect(() => {

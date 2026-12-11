@@ -1609,6 +1609,47 @@ def _():
 
 
 
+@check("ทุกจุดที่เรียก DBManager*/Utilities ส่ง argument ตรงกับ signature จริง")
+def _():
+    # กันแบบ 7b: ลบ parameter ออกจากฟังก์ชันแต่ลืมแก้ที่เรียก → พังตอนผู้ใช้กดบันทึกบน production
+    import ast
+    import inspect
+
+    import model.db as mdb
+    from helper.utils import Utilities
+
+    owners = {name: getattr(mdb, name) for name in dir(mdb) if name.startswith("DBManager")}
+    owners["Utilities"] = Utilities
+    root = Path(__file__).resolve().parent.parent
+    files = [p for d in ("routes", "helper", "model/db") for p in (root / d).glob("*.py")]
+    calls, bad = 0, []
+    for path in files + [root / "index.py"]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in owners
+            ):
+                continue
+            where = f"{path.name}:{node.lineno} {node.func.value.id}.{node.func.attr}"
+            fn = getattr(owners[node.func.value.id], node.func.attr, None)
+            if fn is None:
+                bad.append(f"{where} ไม่มีอยู่จริง")
+                continue
+            if any(isinstance(a, ast.Starred) for a in node.args) or any(
+                k.arg is None for k in node.keywords
+            ):
+                continue
+            calls += 1
+            try:
+                inspect.signature(fn).bind(*node.args, **{k.arg: None for k in node.keywords})
+            except TypeError as exc:
+                bad.append(f"{where}: {exc}")
+    assert not bad, bad
+    return f"ตรวจ {calls} จุด"
+
+
 def main() -> int:
     passed = sum(1 for _n, ok, _d in RESULTS if ok)
     width = max(len(name) for name, _ok, _d in RESULTS)

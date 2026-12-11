@@ -13,7 +13,7 @@ const Footer: React.FC = () => {
               <span className="text-black text-xl tracking-tighter">JodNid</span>
             </div>
             <p className="text-slate-500 max-w-xs leading-relaxed">
-              ผู้ช่วยบันทึกรายจ่ายส่วนตัวผ่าน LINE ที่ฉลาดที่สุด 
+              ผู้ช่วยบันทึกรายจ่ายส่วนตัวด้วย AI ที่ฉลาดที่สุด
               จัดการเงินของคุณให้เป็นเรื่องง่ายในนิดเดียว
             </p>
           </div>
@@ -32,7 +32,6 @@ const Footer: React.FC = () => {
           {/* <div>
             <h4 className="text-black mb-6">ติดต่อเรา</h4>
             <ul className="space-y-4 text-sm text-slate-500">
-              <li>LINE: @jodnid_ai</li>
               <li>Email: hello@jodnid.com</li>
               <li>Facebook: JodNid Project</li>
             </ul>

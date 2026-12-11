@@ -2,12 +2,13 @@
 
 import React from "react";
 import { StepItem } from "@/types/landing";
+import { APP_URL } from "../ui/Button";
 
 const steps: StepItem[] = [
   {
     number: "01",
-    title: "เพิ่มเพื่อนใน LINE",
-    desc: "สแกน QR Code หรือกดปุ่มเพิ่มเพื่อน JodNid แล้วตั้งงบประมาณรายเดือนไม่กี่ขั้นตอน ก็เริ่มใช้งานได้เลย",
+    title: "เข้าสู่ระบบด้วย LINE",
+    desc: "เปิดเว็บ JodNid แล้วเข้าสู่ระบบด้วยบัญชี LINE ครั้งเดียว ตั้งงบประมาณรายเดือนไม่กี่ขั้นตอน ก็เริ่มใช้งานได้เลย",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
@@ -17,7 +18,7 @@ const steps: StepItem[] = [
   {
     number: "02",
     title: "ส่งสลิปหรือพิมพ์บอก",
-    desc: "ถ่ายรูปสลิปธนาคารส่งเข้าแชท หรือพิมพ์ 'กินกาแฟ 120' AI ของเราจะประมวลผลและแยกยอด VAT ให้เอง",
+    desc: "ถ่ายรูปสลิปหรือใบเสร็จ หรือพิมพ์ 'กินกาแฟ 120' AI ของเราจะประมวลผลและแยกยอด VAT ให้เอง เน็ตหลุดก็จดไว้ก่อนได้",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
@@ -27,7 +28,7 @@ const steps: StepItem[] = [
   {
     number: "03",
     title: "ดูสรุปผลอัตโนมัติ",
-    desc: "รับสรุปยอดรายเดือนและการแจ้งเตือนให้จดบันทึก หรือคลิกดู Dashboard ส่วนตัวเพื่อวิเคราะห์พฤติกรรมการใช้เงินของคุณ",
+    desc: "ดูภาพรวมงบ สรุปรายวัน/รายเดือน และกราฟเทียบแต่ละเดือน พร้อมรับแจ้งเตือนเมื่องบใกล้หมด",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
@@ -45,7 +46,7 @@ const HowItWorks: React.FC = () => {
             เริ่มใช้งานใน <span className="text-primary-ink">3 ขั้นตอน</span>
           </h2>
           <p className="text-slate-500 text-lg max-w-2xl mx-auto">
-            จดบัญชีได้ในแชทเดียว ไม่ต้องเปิดแอปอื่น ด้วย Flow การทำงานที่ลื่นไหลบน LINE
+            จดเสร็จในไม่กี่วินาที ใช้ได้ทั้งบนมือถือและคอมพิวเตอร์
           </p>
         </div>
 
@@ -89,13 +90,13 @@ const HowItWorks: React.FC = () => {
           <div className="relative z-10">
             <h3 className="text-2xl md:text-3xl font-black mb-4">พร้อมจัดการเงินให้เป็นเรื่องง่ายหรือยัง?</h3>
             <p className="text-on-primary/80 mb-8 max-w-xl mx-auto opacity-90 text-sm md:text-base">
-              เริ่มให้ JodNid ช่วยจดบันทึกรายรับ-รายจ่ายของคุณได้ฟรีบน LINE
+              เริ่มให้ JodNid ช่วยจดบันทึกรายรับ-รายจ่ายของคุณได้ฟรี
             </p>
             <a
-              href="https://line.me/R/ti/p/@256dlaen"
+              href={APP_URL}
               className="bg-white text-primary-ink font-black py-4 px-10 rounded-2xl hover:bg-slate-50 transition-all active:scale-95 shadow-lg shadow-black/10"
             >
-              เพิ่มเพื่อน JodNid เลยตอนนี้
+              เริ่มใช้งาน JodNid เลยตอนนี้
             </a>
           </div>
           {/* Abstract Circle Decor */}

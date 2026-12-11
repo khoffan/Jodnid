@@ -13,7 +13,7 @@
 | 2 | หน้าภาพรวม / งบ / สรุป บนเว็บ | ✅ |
 | 3 | PWA: ติดตั้งเป็นแอป + แชร์รูปเข้าแอป | ✅ (เหลือทดสอบเครื่องจริง + ตั้งโดเมน) |
 | 4 | แจ้งเตือนผ่าน Web Push แทน LINE push | ✅ (เหลือตั้ง VAPID บน server + ทดสอบเครื่องจริง) |
-| 5 | ย้ายผู้ใช้แล้วปิด bot | ⬜ |
+| 5 | ย้ายผู้ใช้แล้วปิด bot | 🟡 โค้ดพร้อม เหลืองานใน LINE console |
 | 6 | ฟีเจอร์ที่เหนือกว่า LINE | ⬜ |
 
 ---
@@ -73,18 +73,20 @@
 - ⬜ **ตั้ง `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` บน server production** (ไม่ตั้ง = ส่ง LINE อย่างเดียว)
 - ⬜ ทดสอบเครื่องจริง — iOS ได้ push เฉพาะเมื่อติดตั้ง PWA แล้ว (iOS 16.4+)
 
-## ขั้น 5 — ย้ายผู้ใช้แล้วปิด bot ⬜
+## ขั้น 5 — ย้ายผู้ใช้แล้วปิด bot 🟡
 
-ผู้ใช้จริงยังใช้ LINE อยู่ — ห้ามปิดทันที
+ตอนนี้ผู้ใช้มีคนเดียว (เจ้าของ) — ยืนยันแล้ว 2026-12-11
 
-- ⬜ ประกาศ push ครั้งเดียวถึงทุกคน: ลิงก์เว็บ + วิธีติดตั้ง
-- ⬜ เปลี่ยน rich menu ให้ชี้ไปเว็บ
-- ⬜ config flag (ผ่าน `Utilities.get_config_value`) ให้ bot ตอบทุกข้อความด้วยลิงก์ไปเว็บแทนการจด
-  สลับได้จาก admin console
-- ⬜ ดูตัวเลขการย้าย: สัดส่วน `source_type` = `web` เทียบ `text`/`image` ในหน้าสถิติ admin
-- ⬜ ลิงก์ LIFF เก่าใน Flex ที่ส่งไปแล้ว (`?path=/edit-temp/...`) ยังต้องเปิดได้ หรือพาไปหน้าเว็บที่ตรงกัน
-- ⬜ เคลียร์ `TempTransactions` ที่ค้างยืนยัน
-- ⬜ ปิด webhook / Messaging API (เก็บ LINE Login channel ไว้)
+- ✅ สวิตช์ `is_web_only_mode` (admin console → Configs → Kill switches): bot ตอบทุก event ด้วย reply
+  ลิงก์ `{FRONTEND_URL}/add?webapp=true` ไม่จด ไม่ใช้โควตา push — ค่าเริ่มต้นปิด
+  production ต้องรัน `python scripts/seed_config.py` หนึ่งครั้งให้สวิตช์ขึ้นในหน้า admin
+- ✅ หน้าสถิติ admin: "จดจากเว็บ X% · LINE Y%" ของเดือนนี้ (`sources_this_month`)
+  สแกนบนเว็บบันทึกเป็น `source_type="web_image"` แยกจากรูปที่ส่งใน LINE (`image`)
+- ✅ ลิงก์ LIFF เก่า (`?path=/edit-temp/...`) ยังเปิดได้ตราบที่ LIFF app อยู่ใน LINE Login channel — ไม่ต้องแก้
+- ⬜ (LINE console) เปลี่ยน rich menu ให้ชี้ไปเว็บ
+- ⬜ (LINE console) ปิด webhook / Messaging API — เก็บ LINE Login channel + LIFF ไว้
+  เปิด `is_web_only_mode` ก่อนสักพัก แล้วค่อยปิด webhook
+- ⬜ `TempTransactions` ที่ค้างยืนยัน — ยืนยัน/ยกเลิกผ่านลิงก์ LIFF เดิมก่อนปิด หรือปล่อยไว้ (ไม่กระทบงบ)
 
 ## ขั้น 6 — เหนือกว่า LINE ⬜
 

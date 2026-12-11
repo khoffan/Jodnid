@@ -146,6 +146,18 @@ class DBManagerMonitoring:
             0.0,
         )
 
+        # ช่องทางที่จด (text/image = LINE, web/web_image = เว็บ) — ดูว่าย้ายมาเว็บครบหรือยังก่อนปิด bot
+        try:
+            sources = dict(
+                session.exec(
+                    select(Transactions.source_type, func.count())
+                    .where(Transactions.transaction_date >= month_start)
+                    .group_by(Transactions.source_type)
+                ).all()
+            )
+        except Exception:
+            sources = {}
+
         errors = scalar(
             select(func.count())
             .select_from(SystemLog)
@@ -164,6 +176,7 @@ class DBManagerMonitoring:
                 "today": tx_today,
                 "this_month": tx_month,
                 "amount_this_month": round(float(amount_month or 0), 2),
+                "sources_this_month": {str(k or "text"): v for k, v in sources.items()},
             },
             "ocr": DBManagerMonitoring._ocr_metrics(session, since),
             "errors_in_range": errors,

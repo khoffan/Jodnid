@@ -1009,6 +1009,7 @@ def _():
         "is_ocr_active",
         "is_text_active",
         "is_maintenance_mode",
+        "is_web_only_mode",
     }, status["features"]
     return "รายงานสถานะครบโดยไม่ล้ม"
 
@@ -1670,6 +1671,28 @@ def _():
     finally:
         pywebpush.requests.post, settings.VAPID_PRIVATE_KEY = old_post, old_key
     return "ถอดรหัสตรง, 201 ไม่ส่ง LINE, 410 ลบแล้วตกไป LINE, ย้ายเจ้าของ endpoint"
+
+
+@check("โหมดย้ายไปเว็บ: bot ตอบลิงก์เว็บด้วย reply ไม่จดและไม่เข้า background")
+def _():
+    from fastapi import BackgroundTasks
+
+    import index
+
+    replies = []
+    flags = {"is_web_only_mode": True}
+    tasks = BackgroundTasks()
+    event = {"type": "message", "replyToken": "r1", "source": {"userId": "U_A"},
+             "message": {"type": "text", "text": "ค่าข้าว 60"}}
+    with patch.object(index.Utilities, "get_config_value",
+                      side_effect=lambda key, default: flags.get(key, default)),          patch.object(index.LineUtils, "send_line_reply_v3",
+                      side_effect=lambda **kw: replies.append(kw["text"])),          patch.object(index.LineUtils, "send_push_notification",
+                      side_effect=AssertionError("ห้ามใช้ push")),          patch.object(index.DBManagerUsers, "get_user_onboarding_status",
+                      side_effect=AssertionError("ไม่ควรไปถึงด่าน onboarding")):
+        asyncio.run(index.line_webhook(index.LineWebhook(destination="x", events=[event]), tasks))
+    assert len(replies) == 1 and "/add?webapp=true" in replies[0], replies
+    assert not tasks.tasks, "ยังส่งเข้า background ไปจด"
+    return "ตอบลิงก์ 1 ข้อความ, ไม่จด"
 
 
 @check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")

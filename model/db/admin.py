@@ -135,6 +135,7 @@ class DBManagerAdmin:
             ("is_ocr_active", True),
             ("is_text_active", True),
             ("is_maintenance_mode", False),
+            ("is_web_only_mode", False),
         ):
             try:
                 features[key] = bool(Utilities.get_config_value(key=key, default=default))

@@ -82,6 +82,8 @@ async def root():
 @app.post("/webhook")
 async def line_webhook(data: LineWebhook, background_tasks: BackgroundTasks):
     is_maintenance_mode = Utilities.get_config_value(key="is_maintenance_mode", default=False)
+    # ย้ายไปเว็บแล้ว: bot ไม่จดอะไรอีก ตอบทุกข้อความด้วยลิงก์เว็บ (ใช้ reply ไม่กินโควตา push)
+    is_web_only_mode = Utilities.get_config_value(key="is_web_only_mode", default=False)
     for event in data.events:
         # 1. ดึง UID และประเภทของ Event
         user_id = event.get("source", {}).get("userId")
@@ -96,6 +98,18 @@ async def line_webhook(data: LineWebhook, background_tasks: BackgroundTasks):
                 content="ระบบกำลังปรับปรุง กรุณาลองใหม่อีกครั้งภายหลัง",
                 alt_text="ระบบกำลังปรับปรุง",
             )
+            continue
+
+        if is_web_only_mode:
+            if reply_token:
+                LineUtils.send_line_reply_v3(
+                    reply_token=reply_token,
+                    text=(
+                        "📱 จดนิดย้ายไปอยู่บนเว็บแล้ว จดรายการ สแกนสลิป และดูงบได้ที่\n"
+                        f"{settings.FRONTEND_URL}/add?webapp=true\n\n"
+                        '💡 เปิดแล้วกด "เพิ่มไปยังหน้าจอโฮม" เพื่อใช้เหมือนแอป'
+                    ),
+                )
             continue
 
         onboarding_status = DBManagerUsers.get_user_onboarding_status(db_session, user_id)

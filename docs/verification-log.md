@@ -12,6 +12,17 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 5: สวิตช์ย้ายไปเว็บ + สถิติช่องทาง
+
+- `python scripts/verify_pipeline.py` → **63/63** หัวข้อใหม่: เปิด `is_web_only_mode` แล้ว webhook ตอบลิงก์เว็บ
+  ด้วย reply 1 ข้อความ ไม่เรียก push ไม่ไปด่าน onboarding ไม่ส่งเข้า background
+- `get_admin_metrics` กับ Postgres ในเครื่อง → `sources_this_month = {'web': 4, 'text': 13}`
+- `seed_config.py` ในเครื่องสร้าง `is_web_only_mode = false`
+- admin console: `npm run lint` / `npm run build` ผ่าน — ยังไม่ได้เปิดดูหน้าจริง (ต้อง login Firebase)
+- ยังไม่ได้ตรวจ: webhook จริงจาก LINE ตอนเปิดสวิตช์
+
+---
+
 ## 2026-12-11 (+07) — `feature/web-first` ขั้น 4: Web Push
 
 - `python scripts/verify_pipeline.py` → **62/62** หัวข้อใหม่: เข้ารหัส payload ด้วย `pywebpush` จริงแล้วถอดด้วย

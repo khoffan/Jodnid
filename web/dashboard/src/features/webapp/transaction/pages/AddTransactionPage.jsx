@@ -118,7 +118,7 @@ export default function AddTransactionPage() {
 
   const handleScanSave = async (items, discounts) => {
     const saved = await save(
-      items.map((i) => ({ ...i, source_type: "image" })),
+      items.map((i) => ({ ...i, source_type: "web_image" })),
       `${items.length} รายการจากรูป`,
       { attachment_id: scan.attachment_id, discounts },
     );

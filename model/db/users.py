@@ -5,12 +5,14 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Any, Dict
 
-from sqlmodel import Session, col, desc, func, or_, select
+from sqlmodel import Session, col, delete, desc, func, or_, select
 
-from model.models import Users, WebSession
+from model.models import LoginHandoff, Users, WebSession
 
 
 WEB_SESSION_DAYS = 30
+HANDOFF_MINUTES = 10
+HANDOFF_PREFIX = "h."
 
 
 def _hash_token(token: str) -> str:
@@ -191,6 +193,67 @@ class DBManagerUsers:
             session.commit()
             return None
         return row.user_id
+
+    # --- ส่งต่อ login เข้า PWA (ดู LoginHandoff) ---
+    @staticmethod
+    def start_login_handoff(session: Session) -> dict:
+        now = datetime.utcnow()
+        session.exec(delete(LoginHandoff).where(LoginHandoff.expires_at < now))
+        handoff_id = secrets.token_urlsafe(16)
+        claim_token = secrets.token_urlsafe(32)
+        code = f"{secrets.randbelow(10000):04d}"
+        session.add(
+            LoginHandoff(
+                id=handoff_id,
+                claim_hash=_hash_token(claim_token),
+                code=code,
+                expires_at=now + timedelta(minutes=HANDOFF_MINUTES),
+            )
+        )
+        session.commit()
+        # รหัสอยู่ใน state ด้วย ให้หน้า callback ใน Safari แสดงให้ผู้ใช้เทียบกับในแอปได้
+        return {
+            "state": f"{HANDOFF_PREFIX}{handoff_id}.{code}",
+            "claim_token": claim_token,
+            "code": code,
+        }
+
+    @staticmethod
+    def approve_login_handoff(session: Session, state: str, line_user_id: str) -> bool:
+        """ผูกผู้ใช้ที่เพิ่ง login ใน Safari เข้ากับคำขอ — ใช้ได้ครั้งเดียว และรหัสต้องตรง"""
+        handoff_id, _, code = state.removeprefix(HANDOFF_PREFIX).partition(".")
+        row = session.get(LoginHandoff, handoff_id)
+        if (
+            not row
+            or row.user_id
+            or row.expires_at < datetime.utcnow()
+            or not secrets.compare_digest(row.code, code)
+        ):
+            return False
+        row.user_id = line_user_id
+        session.add(row)
+        session.commit()
+        return True
+
+    @staticmethod
+    def claim_login_handoff(
+        session: Session, state: str, claim_token: str
+    ) -> tuple[str, str | None]:
+        """คืน ("ok", user_id) / ("pending", None) ยังไม่ยืนยันใน Safari / ("gone", None) หมดอายุหรือไม่มี"""
+        handoff_id = state.removeprefix(HANDOFF_PREFIX).partition(".")[0]
+        row = session.get(LoginHandoff, handoff_id)
+        if not row or not secrets.compare_digest(row.claim_hash, _hash_token(claim_token)):
+            return "gone", None
+        if row.expires_at < datetime.utcnow():
+            session.delete(row)
+            session.commit()
+            return "gone", None
+        if not row.user_id:
+            return "pending", None
+        user_id = row.user_id
+        session.delete(row)
+        session.commit()
+        return "ok", user_id
 
     @staticmethod
     def delete_web_session(session: Session, token: str) -> None:

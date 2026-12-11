@@ -31,12 +31,19 @@ from model.db import (
     merge_edit_discounts,
     select_billable_items,
 )
-from model.db.users import WEB_SESSION_DAYS
+from model.db.users import HANDOFF_PREFIX, WEB_SESSION_DAYS
 from model.models import get_session
 
 
 class LineLoginRequest(BaseModel):
     code: str = Field(min_length=1, max_length=512)
+    # มีเมื่อ login นี้เริ่มจาก PWA (ขึ้นต้น "h.") — ผูกผู้ใช้เข้ากับคำขอให้ PWA มารับ session
+    state: str | None = Field(default=None, max_length=128)
+
+
+class HandoffClaimRequest(BaseModel):
+    state: str = Field(min_length=1, max_length=128)
+    claim_token: str = Field(min_length=1, max_length=128)
 
 
 class LineWebTransactionRequest(BaseModel):
@@ -146,6 +153,13 @@ class LiffApi:
                 },
             )
 
+            if req.state and req.state.startswith(HANDOFF_PREFIX):
+                if not DBManagerUsers.approve_login_handoff(db, req.state, user_payload.get("sub")):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="คำขอเข้าสู่ระบบจากแอปหมดอายุแล้ว กรุณากดเข้าสู่ระบบในแอปใหม่",
+                    )
+
             # session cookie 30 วัน ให้ PWA ไม่ต้อง login ทุกครั้ง — id_token ของ LINE ไม่ส่งกลับไปหน้าเว็บ
             set_session_cookie(
                 response, DBManagerUsers.create_web_session(db, user_payload.get("sub"))
@@ -167,6 +181,36 @@ class LiffApi:
             if not profile:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="ไม่พบผู้ใช้")
             return {
+                "user_info": {
+                    "user_id": user_id,
+                    "name": profile.display_name,
+                    "picture": profile.picture_url,
+                },
+                "is_onboarded": bool(profile.is_onboarded),
+            }
+
+        # PWA บน iOS: เริ่มคำขอก่อนไป LINE (ยังไม่มี session จึงไม่ผ่าน get_current_user)
+        @router.post("/user/handoff/start")
+        def start_login_handoff(db: Session = Depends(get_session)):
+            return DBManagerUsers.start_login_handoff(db)
+
+        # PWA กลับมาจาก Safari: แลก claim token (มีแค่เครื่องที่เริ่มคำขอ) เป็น session cookie ของตัวเอง
+        @router.post("/user/handoff/claim")
+        def claim_login_handoff(
+            req: HandoffClaimRequest, response: Response, db: Session = Depends(get_session)
+        ):
+            result, user_id = DBManagerUsers.claim_login_handoff(db, req.state, req.claim_token)
+            if result == "pending":
+                return {"pending": True}
+            profile = DBManagerUsers.get_user(db, user_id) if user_id else None
+            if not profile:
+                raise HTTPException(
+                    status_code=status.HTTP_410_GONE,
+                    detail="คำขอเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่",
+                )
+            set_session_cookie(response, DBManagerUsers.create_web_session(db, user_id))
+            return {
+                "pending": False,
                 "user_info": {
                     "user_id": user_id,
                     "name": profile.display_name,

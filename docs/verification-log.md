@@ -12,6 +12,17 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/pwa-login-handoff`: login ใน PWA บน iOS
+
+- `python scripts/verify_pipeline.py` → **65/65** (หัวข้อใหม่: ส่งต่อ login 9 กรณี — รหัสผิด, ยืนยันซ้ำ,
+  claim token ปลอม, รับซ้ำ, หมดอายุ; DB ไม่เก็บ claim token จริง)
+- `npm run lint` / `npm run build` ผ่าน
+- จอ 390px จำลอง `display-mode: standalone` กับ uvicorn + Postgres ในเครื่อง (ยืนยันฝั่ง Safari ด้วยสคริปต์
+  แทน LINE): กดเข้าสู่ระบบ → ไป LINE ด้วย state `h.<id>.<รหัส>` → หน้ารอแสดงรหัส → กดก่อนยืนยันได้
+  "ยังไม่ได้ยืนยัน" → ยืนยันแล้วกลับมา (visibilitychange) ได้ cookie เข้า `/add` รีโหลดยังอยู่;
+  หน้า callback ใน Safari แสดงรหัส + คำเตือน, code ปลอมได้ข้อความไทยไม่ใช่ error ดิบของ LINE
+- ยังไม่ได้ทดสอบบน iPhone จริง
+
 ## 2026-12-11 (+07) — `feature/remove-liff` ขั้น 7a: ตัด LIFF
 
 - `python scripts/verify_pipeline.py` → **64/64** (ลบหัวข้อ Flex→route LIFF 1 ข้อ; route ของผู้ใช้ป้องกันครบ 26 route)

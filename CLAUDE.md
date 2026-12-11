@@ -197,7 +197,9 @@ npm run build && npm run lint
   โดย logic ทั้งหมดอยู่ใน `features/dashboard/hooks/useOnboarding.js` — ไฟล์หน้าจอห้ามเรียก API เอง
   (`verify_pipeline.py` ตรวจ)
 - Auth คนละชุดกัน: dashboard ใช้ cookie session `jodnid_session` (HttpOnly, 30 วัน) ที่ backend ออกให้หลัง
-  LINE Login — หน้าเว็บไม่ถือ token เอง จึงต้อง deploy หน้าเว็บกับ API ให้อยู่ site เดียวกัน,
+  LINE Login — หน้าเว็บไม่ถือ token เอง จึงต้อง deploy หน้าเว็บกับ API ให้อยู่ site เดียวกัน
+  (PWA บน iOS ไม่แชร์ cookie กับ Safari ที่ LINE เด้งกลับไป → login ผ่าน `LoginHandoff`: แอปเริ่มคำขอ,
+  Safari ยืนยันรหัส 4 หลัก, แอปแลก claim token เป็น session ของตัวเอง),
   admin ใช้ Firebase ID token ที่ขอจาก `auth.currentUser.getIdToken()` ทุก request (ไม่เก็บเอง — Firebase
   refresh ให้) และนับว่า login แล้วเมื่อ `/api/administrator/sync` ผ่านเท่านั้น (`verifyAdmin` ใน auth.store)
 

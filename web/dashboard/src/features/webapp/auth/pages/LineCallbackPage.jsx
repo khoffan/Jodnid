@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { useWebAuthStore } from "../store/web_auth.store";
+import { homePath } from "../../../../common/lib/homePath";
 
 export default function LineCallbackPage() {
   const navigate = useNavigate();
@@ -20,7 +21,7 @@ export default function LineCallbackPage() {
         setError(result.error);
         return;
       }
-      navigate(result.isOnboarded ? "/" : "/setup", { replace: true });
+      navigate(result.isOnboarded ? homePath() : "/setup", { replace: true });
     });
   }, [location.search, navigate, completeLineLogin]);
 

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import useTransactionStore from "../../transactions/store/useTransectionStore";
 import api from "../../../common/lib/api";
 import { useWebAuthStore } from "../../webapp/auth/store/web_auth.store";
+import { homePath } from "../../../common/lib/homePath";
 
 export const ICON_OPTIONS = [
   "📦",
@@ -169,7 +170,7 @@ export const useOnboarding = (userId) => {
       return;
     }
     setSaved(true);
-    setTimeout(() => navigate("/"), 1200);
+    setTimeout(() => navigate(homePath()), 1200);
   };
 
   return {

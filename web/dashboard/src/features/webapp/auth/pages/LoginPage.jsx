@@ -1,10 +1,11 @@
 import { Navigate } from "react-router";
 import { useWebAuthStore } from "../store/web_auth.store";
+import { homePath } from "../../../../common/lib/homePath";
 
 export default function LoginPage() {
   const { login, error, loading, isAuth } = useWebAuthStore();
 
-  if (isAuth) return <Navigate to="/" replace />;
+  if (isAuth) return <Navigate to={homePath()} replace />;
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] px-4">

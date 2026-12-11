@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { ChevronLeft, ChevronRight, Download, Pencil, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pencil, Search, Trash2, X } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction, WEB_PAGE_SIZE } from "../store/web.transaction.store";
 
@@ -175,6 +175,10 @@ export default function TransactionListPage() {
   const [categories, setCategories] = useState([]);
   const [editing, setEditing] = useState(null);
   const [actionError, setActionError] = useState("");
+  // ค่าที่พิมพ์ในฟอร์ม กับค่าที่ค้นจริง (กดค้นหาแล้วค่อยยิง ไม่ยิงทุกตัวอักษร)
+  const [draft, setDraft] = useState({ q: "", min: "", max: "", allTime: false });
+  const [search, setSearch] = useState(draft);
+  const searching = !!(search.q || search.min || search.max);
 
   const { items, total, totals, loading, error, fetchTransactions, deleteTransaction, exportCsv } =
     useWebTransaction();
@@ -187,10 +191,23 @@ export default function TransactionListPage() {
   }, []);
 
   useEffect(() => {
-    fetchTransactions({ month, year, categoryId, offset });
-  }, [month, year, categoryId, offset, fetchTransactions]);
+    fetchTransactions({ month, year, categoryId, offset, search });
+  }, [month, year, categoryId, offset, search, fetchTransactions]);
 
-  const reload = () => fetchTransactions({ month, year, categoryId, offset });
+  const reload = () => fetchTransactions({ month, year, categoryId, offset, search });
+
+  const submitSearch = (e) => {
+    e.preventDefault();
+    setSearch({ ...draft, q: draft.q.trim() });
+    setOffset(0);
+  };
+
+  const clearSearch = () => {
+    const empty = { q: "", min: "", max: "", allTime: false };
+    setDraft(empty);
+    setSearch(empty);
+    setOffset(0);
+  };
 
   // เปลี่ยนตัวกรองแล้วกลับไปหน้าแรกเสมอ
   const changeFilter = (setter) => (value) => {
@@ -233,7 +250,9 @@ export default function TransactionListPage() {
           <div>
             <h1 className="text-2xl font-bold text-ink tracking-tight">รายการของฉัน</h1>
             <p className="text-sm text-ink-mute mt-1">
-              สรุปรายรับ-รายจ่ายประจำเดือน {MONTHS[month - 1]} {year + 543}
+              {searching && search.allTime
+                ? "ผลค้นหาจากทุกเดือน"
+                : `สรุปรายรับ-รายจ่ายประจำเดือน ${MONTHS[month - 1]} ${year + 543}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -280,6 +299,68 @@ export default function TransactionListPage() {
           </div>
         </div>
 
+        <form
+          role="search"
+          onSubmit={submitSearch}
+          className="bg-white rounded-card p-3 mb-6 flex flex-wrap items-center gap-2"
+        >
+          <label className="flex-1 min-w-[180px] flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-xl focus-within:ring-2 focus-within:ring-primary">
+            <Search size={16} aria-hidden="true" className="text-gray-400" />
+            <span className="sr-only">ค้นหาชื่อรายการหรือหมวด</span>
+            <input
+              type="search"
+              value={draft.q}
+              maxLength={100}
+              onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+              placeholder="ค้นหาชื่อรายการ / หมวด"
+              className="w-full min-w-0 text-sm bg-transparent focus:outline-none"
+            />
+          </label>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            aria-label="ยอดตั้งแต่"
+            placeholder="ยอดตั้งแต่"
+            value={draft.min}
+            onChange={(e) => setDraft({ ...draft, min: e.target.value })}
+            className={`${select} w-28`}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            aria-label="ยอดไม่เกิน"
+            placeholder="ไม่เกิน"
+            value={draft.max}
+            onChange={(e) => setDraft({ ...draft, max: e.target.value })}
+            className={`${select} w-28`}
+          />
+          <label className="flex items-center gap-1.5 text-sm text-ink-mute min-h-11">
+            <input
+              type="checkbox"
+              checked={draft.allTime}
+              onChange={(e) => setDraft({ ...draft, allTime: e.target.checked })}
+            />
+            ทุกเดือน
+          </label>
+          <button
+            type="submit"
+            className="px-4 py-2 bg-ink text-white rounded-xl text-sm font-semibold min-h-11"
+          >
+            ค้นหา
+          </button>
+          {searching && (
+            <button
+              type="button"
+              onClick={clearSearch}
+              className="px-3 py-2 text-sm text-ink-mute underline min-h-11"
+            >
+              ล้าง
+            </button>
+          )}
+        </form>
+
         {/* การ์ดสรุปยอดของเดือน (ทั้งเดือน ไม่ใช่แค่หน้าที่แสดง) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
           <div className="bg-white p-4 rounded-card">
@@ -296,7 +377,11 @@ export default function TransactionListPage() {
           </div>
           <div className="bg-canvas-night p-4 rounded-card text-white">
             <p className="text-sm text-ink-faint">
-              {categoryId ? "คงเหลือสุทธิ (หมวดที่เลือก)" : "คงเหลือสุทธิเดือนนี้"}
+              {searching
+                ? "คงเหลือสุทธิ (ผลค้นหา)"
+                : categoryId
+                  ? "คงเหลือสุทธิ (หมวดที่เลือก)"
+                  : "คงเหลือสุทธิเดือนนี้"}
             </p>
             <h2
               className={`text-2xl font-bold mt-1 tracking-tight ${netBalance < 0 ? "text-red-400" : "text-primary"}`}
@@ -324,7 +409,7 @@ export default function TransactionListPage() {
             <div className="text-center py-16 text-red-600 text-sm">⚠️ {error}</div>
           ) : items.length === 0 ? (
             <div className="text-center py-16 text-gray-400 text-sm space-y-3">
-              <p>ยังไม่มีรายการในเดือนนี้</p>
+              <p>{searching ? "ไม่พบรายการที่ค้นหา" : "ยังไม่มีรายการในเดือนนี้"}</p>
               <button
                 onClick={() => navigate("/add")}
                 className="px-4 py-2 bg-primary text-on-primary rounded-xl text-sm font-semibold"

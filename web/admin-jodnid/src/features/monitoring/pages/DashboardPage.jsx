@@ -116,6 +116,11 @@ export const DashboardPage = () => {
 
   const { users, transactions, ocr, errors_in_range: errors } = metrics;
   const onboardedPct = users.total ? Math.round((users.onboarded / users.total) * 100) : 0;
+  const sources = transactions.sources_this_month || {};
+  const sourceTotal = Object.values(sources).reduce((sum, n) => sum + n, 0);
+  const webPct = sourceTotal
+    ? Math.round((((sources.web || 0) + (sources.web_image || 0)) / sourceTotal) * 100)
+    : null;
   const successWarn = ocr.success_rate !== null && ocr.success_rate < 90;
   const mismatchWarn = ocr.total_mismatch_rate !== null && ocr.total_mismatch_rate >= 10;
 
@@ -146,6 +151,9 @@ export const DashboardPage = () => {
         </Stat>
         <Stat label="รายการเดือนนี้" value={transactions.this_month.toLocaleString()}>
           <p className="text-[13px] text-muted">วันนี้ {transactions.today.toLocaleString()} รายการ</p>
+          {webPct !== null && (
+            <p className="text-[13px] text-muted">จดจากเว็บ {webPct}% · LINE {100 - webPct}%</p>
+          )}
         </Stat>
         <Stat label="ยอดรวมเดือนนี้" value={`฿${transactions.amount_this_month.toLocaleString()}`}>
           <p className="text-[13px] text-muted">

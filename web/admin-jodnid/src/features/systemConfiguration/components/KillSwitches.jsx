@@ -15,6 +15,14 @@ const SWITCHES = [
     off: "ให้บริการปกติ",
   },
   {
+    key: "is_web_only_mode",
+    title: "Web only (retire bot)",
+    danger: true,
+    desc: "bot หยุดจด ทุกข้อความใน LINE ได้ลิงก์ไปเว็บแทน — เปิดเมื่อย้ายผู้ใช้ไปเว็บครบแล้ว",
+    on: "LINE ตอบลิงก์เว็บอย่างเดียว",
+    off: "bot จดรายการตามปกติ",
+  },
+  {
     key: "is_ocr_active",
     title: "Receipt OCR",
     desc: "อ่านรูปสลิป/ใบเสร็จด้วย typhoon-ocr — ปิดเมื่อ Typhoon OCR มีปัญหา",

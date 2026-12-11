@@ -7,10 +7,11 @@ from sqlmodel import Session
 from ai.text_nlp import generate_monthly_insight
 from core.config_settings import settings
 from helper.logger import JodNidLogger
+from helper.notify import notify_user
 
 # function
 from helper.utils import LineUtils, Utilities
-from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast
+from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast, DBManagerRecurring
 from model.models import get_session
 
 header_scheme = APIKeyHeader(name="X-Cron-Token", auto_error=False)
@@ -48,6 +49,21 @@ class CronAPis:
             logger.info(module="cron_sync_budgets", message=f"sync budgets: {result}")
             return {"success": True, "data": result}
 
+        # จดรายการประจำที่ถึงวันแล้ว (ตั้งให้รันวันละครั้ง ช่วงเช้า) — รันซ้ำในวันเดียวกันไม่จดเบิ้ล
+        @router.post("/recurring")
+        def run_recurring(db: Session = Depends(get_session)):
+            done = DBManagerRecurring.run_due(db)
+            for row in done:
+                notify_user(
+                    db,
+                    row.user_id,
+                    title="📌 จดรายการประจำให้แล้ว",
+                    body=f"{row.item_name} {row.amount:,.0f} บาท",
+                    url="/",
+                )
+            logger.info(module="cron_recurring", message=f"recurring: saved {len(done)} items")
+            return {"success": True, "data": {"saved": len(done)}}
+
         # เตือนหมวดที่คาดว่าจะเกินงบก่อนสิ้นเดือน
         # แนะนำตั้งสัปดาห์ละครั้ง + ช่วงวันที่ 20 — รันทุกวันจะเตือนซ้ำทุกวัน
         @router.post("/budget-forecast")
@@ -58,8 +74,13 @@ class CronAPis:
             for user_id in user_ids:
                 forecast = DBManagerForecast.get_month_forecast(db, user_id, now=now)
                 text = LineUtils.create_forecast_text(forecast, only_risky=True)
-                if text and LineUtils.send_push_notification(
-                    user_id, content=text, alt_text="⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน"
+                if text and notify_user(
+                    db,
+                    user_id,
+                    title="⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน",
+                    body=text.split("\n", 1)[1].strip(),
+                    url="/overview",
+                    line_content=text,
                 ):
                     warned.append(user_id)
             logger.info(
@@ -80,9 +101,12 @@ class CronAPis:
 
                 if daily_amount is None:
                     # 4. ถ้ายังไม่จด (None) -> ส่ง Push Notification ทันที
-                    LineUtils.send_push_notification(
-                        user_id=user.line_user_id,
-                        content="📝 วันนี้ยังไม่ได้บันทึกรายการเลยนะ อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
+                    notify_user(
+                        db,
+                        user_id,
+                        title="📝 วันนี้ยังไม่ได้จดเลยนะ",
+                        body="อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
+                        line_content="📝 วันนี้ยังไม่ได้บันทึกรายการเลยนะ อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
                         alt_text="เตือนบันทึกรายจ่ายวันนี้",
                     )
                     count_reminded += 1
@@ -129,9 +153,15 @@ class CronAPis:
                         total_budget=data.get("total_budget", 0.0),
                     )
 
-                    # ส่งเป็น Flex Message
-                    LineUtils.send_push_notification(
-                        user_id, content=flex_content, alt_text="สรุปยอดรายเดือน"
+                    # Web Push เป็นข้อความสั้น + ลิงก์ไปหน้าสรุป, ตกไป LINE ส่ง Flex เดิม
+                    notify_user(
+                        db,
+                        user_id,
+                        title="📊 สรุปรายงานรายเดือน",
+                        body=f"เดือนนี้ใช้ไป {data['total_amount']:,.0f} บาท แตะเพื่อดูรายละเอียด",
+                        url="/summary/monthly",
+                        line_content=flex_content,
+                        alt_text="สรุปยอดรายเดือน",
                     )
                     processed_count += 1
 
@@ -142,9 +172,12 @@ class CronAPis:
                     )
                     insight = generate_monthly_insight(settings.TYPHOON_API_KEY, stats)
                     if insight:
-                        LineUtils.send_push_notification(
+                        notify_user(
+                            db,
                             user_id,
-                            content=f"💡 จดนิดชวนดูเดือนนี้\n\n{insight}",
+                            title="💡 จดนิดชวนดูเดือนนี้",
+                            body=insight,
+                            url="/summary/monthly",
                             alt_text="คำแนะนำประจำเดือน",
                         )
                     else:

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlmodel import Session, func, or_, select
+from sqlmodel import Session, col, func, or_, select
 
 from model.db.billable import select_billable_items
 from model.db.categories import DBManagerCategories
@@ -347,6 +347,12 @@ class DBManagerTransactions:
             print(f"Error in create_attachment_record: {str(e)}")
             return None
 
+    @staticmethod
+    def owns_attachment(session: Session, attachment_id: str, user_id: str) -> bool:
+        """attachment_id ที่ client ส่งมาต้องเป็นรูปของผู้ใช้คนนั้นเอง"""
+        attachment = session.get(Attachments, attachment_id)
+        return attachment is not None and attachment.user_id == user_id
+
     # ดึงข้อมูล temp transaction เพื่อแสดงผลก่อนยืนยัน (กรณีมี temp_id)
     @staticmethod
     def get_temp_transaction_data(session: Session, temp_id):
@@ -419,18 +425,35 @@ class DBManagerTransactions:
         category_id: Optional[int] = None,
         limit: Optional[int] = 50,
         offset: int = 0,
+        q: Optional[str] = None,
+        min_amount: Optional[float] = None,
+        max_amount: Optional[float] = None,
+        all_time: bool = False,
     ) -> Dict[str, Any]:
         """ประวัติรายการของผู้ใช้ในเดือนหนึ่ง (ใหม่สุดก่อน) + จำนวนทั้งหมด + ยอดรับ/จ่ายของทั้งเดือน
 
         ใช้ outer join เพื่อไม่ให้รายการที่ไม่มีหมวดหายไป และกรองหมวดแม่แล้วรวมหมวดลูกด้วย
+        ค้นหา: `q` ตรงกับชื่อรายการหรือชื่อหมวด, ช่วงยอด, `all_time` = ไม่จำกัดเดือน
         """
-        month_start = datetime(year, month, 1)
-        next_month = datetime(year + month // 12, month % 12 + 1, 1)
-        filters = [
-            Transactions.user_id == user_id,
-            Transactions.transaction_date >= month_start,
-            Transactions.transaction_date < next_month,
-        ]
+        filters = [Transactions.user_id == user_id]
+        if not all_time:
+            month_start = datetime(year, month, 1)
+            next_month = datetime(year + month // 12, month % 12 + 1, 1)
+            filters += [
+                Transactions.transaction_date >= month_start,
+                Transactions.transaction_date < next_month,
+            ]
+        if q:
+            filters.append(
+                or_(
+                    col(Transactions.item_name).contains(q, autoescape=True),
+                    col(Categories.name).contains(q, autoescape=True),
+                )
+            )
+        if min_amount is not None:
+            filters.append(Transactions.amount >= min_amount)
+        if max_amount is not None:
+            filters.append(Transactions.amount <= max_amount)
         if category_id is not None:
             filters.append(
                 or_(Transactions.category_id == category_id, Categories.parent_id == category_id)

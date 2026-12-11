@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import LoginPage from "../features/webapp/auth/pages/LoginPage";
 import AuthGuard from "../common/guard/AuthGuard";
@@ -5,17 +6,38 @@ import TransactionListPage from "../features/webapp/transaction/pages/Transactio
 import AddTransactionPage from "../features/webapp/transaction/pages/AddTransactionPage";
 import LoginCallbackPage from "../features/webapp/auth/pages/LineCallbackPage";
 import { WebOnboarding } from "../features/dashboard/pages/WebOnboarding";
+import { OverviewPage } from "../features/dashboard/pages/OverviewPage";
+import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
+import { clearSharedImage } from "../common/lib/pwa";
+import { usePushStore } from "../features/webapp/push/store/push.store";
+import { RecurringPage } from "../features/webapp/recurring/pages/RecurringPage";
+import { TrendsPage } from "../features/webapp/trends/pages/TrendsPage";
 import { useWebAuthStore } from "../features/webapp/auth/store/web_auth.store";
-import { useWebTransaction } from "../features/webapp/transaction/store/web.transaction.store";
+import {
+  clearOfflineQueue,
+  useWebTransaction,
+} from "../features/webapp/transaction/store/web.transaction.store";
 
 export default function WebPage() {
   const { userId, logout, isAuth } = useWebAuthStore();
   const navigate = useNavigate();
 
+  // ส่งรายการที่จดตอนออฟไลน์: ตอนเข้าแอป และทุกครั้งที่เน็ตกลับมา
+  useEffect(() => {
+    if (!isAuth) return;
+    const flush = () => useWebTransaction.getState().flushOfflineQueue();
+    flush();
+    window.addEventListener("online", flush);
+    return () => window.removeEventListener("online", flush);
+  }, [isAuth]);
+
   // ล้างข้อมูลรายการในหน่วยความจำด้วย ไม่ให้ค้างให้คนที่ใช้เครื่องต่อเห็น
   const handleLogout = async () => {
     useWebTransaction.getState().reset();
+    clearOfflineQueue();
+    await clearSharedImage();
+    await usePushStore.getState().disable().catch(() => {});
     await logout();
     navigate("/login", { replace: true });
   };
@@ -27,7 +49,25 @@ export default function WebPage() {
       <Route path="/" element={<AuthGuard />}>
         <Route index element={<TransactionListPage />} />
         <Route path="/add" element={<AddTransactionPage />} />
+        <Route
+          path="/overview"
+          element={
+            <div className="max-w-2xl mx-auto">
+              <OverviewPage userId={userId} showNav={false} />
+            </div>
+          }
+        />
+        <Route
+          path="/summary/:type"
+          element={
+            <div className="px-3 py-5">
+              <Dashboard userId={userId} />
+            </div>
+          }
+        />
         <Route path="/setup" element={<WebOnboarding userId={userId} />} />
+        <Route path="/recurring" element={<RecurringPage />} />
+        <Route path="/trends" element={<TrendsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

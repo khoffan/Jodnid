@@ -41,6 +41,13 @@ DEFAULT_CONFIGS = [
         "value_type": "boolean",
         "description": "เปิดเพื่อหยุดรับ event จาก LINE ทั้งหมด ใช้ตอนแก้ระบบหรือย้ายฐานข้อมูล",
     },
+    {
+        "name": "ย้ายไปเว็บแล้ว (bot ตอบลิงก์เว็บ)",
+        "key": "is_web_only_mode",
+        "value": "false",
+        "value_type": "boolean",
+        "description": "เปิดเมื่อพร้อมปิด bot: ทุกข้อความใน LINE ได้ลิงก์ไปเว็บแทนการจด",
+    },
 ]
 
 

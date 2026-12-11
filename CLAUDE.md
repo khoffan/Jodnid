@@ -193,7 +193,8 @@ npm run build && npm run lint
   edit temp) — `initApp` เลือกสาย web เมื่อ `?webapp=true` หรือเปิดนอกแอป LINE (`!liff.isInClient()`)
   **ยกเว้น** URL ที่มี `path` / `liff.state` / `liffClientId` ซึ่งเป็นลิงก์ LIFF (เช่นเปิดจาก LINE PC)
   ต้องไปสาย LIFF เสมอ ไม่งั้น deep link จาก Flex จะหลุดไปหน้า web
-- สาย web ทำเฉพาะงานที่ใช้บนคอมสะดวกกว่า (ประวัติ/แก้/ลบ/export/จดหลายรายการ) ไม่ทำ overview/งบซ้ำกับ LIFF
+- สาย web กำลังจะมาแทน LINE bot (ดู [docs/web-first-plan.md](docs/web-first-plan.md)) จึงมีครบทั้ง
+  จดข้อความ/รูป, ประวัติ/แก้/ลบ/export, ภาพรวม/สรุป/งบ และติดตั้งเป็น PWA ได้ (`public/sw.js`)
   แก้/ลบรายการต้องผ่าน `update_user_transaction` / `delete_user_transaction` ที่ปรับ `current_spent` ให้
 - หน้า `/setup` แยกหน้าจอตาม host: `LiffOnboarding` (stepper มือถือ) กับ `WebOnboarding` (หน้าเดียวบนจอคอม)
   โดย logic ทั้งหมดอยู่ใน `features/dashboard/hooks/useOnboarding.js` — ไฟล์หน้าจอห้ามเรียก API เอง
@@ -233,7 +234,9 @@ npm run build && npm run lint
 - ❌ ห้ามแปลง `.jsx` เป็น `.tsx` ใน dashboard/admin (TypeScript ใช้เฉพาะ landing)
 - ❌ ห้ามเพิ่ม state management ตัวอื่น (Redux, Context สำหรับ global state) — ใช้ Zustand
 - ❌ ห้ามเรียก LIFF SDK นอก `web_auth.store.js` — การ init และ login รวมศูนย์อยู่ที่นั่น
-- ❌ ห้ามแก้ `web/dashboard/vercel.json` (SPA rewrite ทุก path ไป `index.html`) โดยไม่จำเป็น
+- ❌ ห้ามแก้ `web/dashboard/vercel.json` โดยไม่จำเป็น — rewrite แรกส่ง `/api/*` ไป backend บน Render
+  (ให้ cookie session เป็น first-party; production ตั้ง `VITE_API_URL` เป็นค่าว่าง) อันที่สองคือ SPA rewrite
+  ทุก path ไป `index.html` — ลำดับสำคัญ ห้ามสลับ
 
 ### Style
 

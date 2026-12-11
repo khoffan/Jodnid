@@ -740,7 +740,7 @@ def _():
 
 
 # route ของ LIFF ที่ตั้งใจให้เรียกได้โดยไม่มี token: login (แลก token เอง)
-_LIFF_PUBLIC_ROUTES = {"POST /api/user"}
+_LIFF_PUBLIC_ROUTES = {"POST /api/user", "POST /api/user/logout"}
 
 
 @check("ทุก route ของ LIFF ต้องผ่าน get_current_user (ยกเว้น login)")
@@ -1009,6 +1009,7 @@ def _():
         "is_ocr_active",
         "is_text_active",
         "is_maintenance_mode",
+        "is_web_only_mode",
     }, status["features"]
     return "รายงานสถานะครบโดยไม่ล้ม"
 
@@ -1561,7 +1562,227 @@ def _():
             s, "U_A", now.month, now.year, limit=2, offset=0
         )
         assert len(paged["items"]) == 2 and paged["total"] == 4, paged
-    return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวดและแบ่งหน้าได้"
+
+        def ids_of(**kw):
+            page = DBManagerTransactions.get_user_transactions(s, "U_A", now.month, now.year, **kw)
+            return {i["id"] for i in page["items"]}
+
+        assert ids_of(q="อาหาร") == {"food", "salary"}, "ค้นตามชื่อหมวด"
+        assert ids_of(q="อาหาร", all_time=True) == {"food", "salary", "old"}, "ค้นทุกเดือน"
+        assert ids_of(q="trav") == {"travel"}, "ค้นตามชื่อรายการ"
+        assert ids_of(q="%") == set(), "% ต้องเป็นตัวอักษร ไม่ใช่ wildcard"
+        assert ids_of(min_amount=50, max_amount=500) == {"food"}, "ช่วงยอด"
+        assert "b_tx" not in ids_of(all_time=True), "เห็นของคนอื่น"
+    return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวด/แบ่งหน้า/ค้นหาได้"
+
+
+@check("session เว็บ: cookie ถูกต้องได้ sub ของเจ้าของ, หมดอายุ/ลบแล้ว/ปลอม ได้ 401, DB ไม่เก็บ token จริง")
+def _():
+    import asyncio
+    from datetime import datetime, timedelta
+
+    from fastapi import HTTPException
+    from sqlmodel import select
+    from starlette.requests import Request
+
+    from middleware.line_auth import SESSION_COOKIE, get_current_user
+    from model.db import DBManagerUsers
+    from model.models import WebSession
+
+    def call(session, token):
+        headers = [(b"cookie", f"{SESSION_COOKIE}={token}".encode())] if token else []
+        req = Request({"type": "http", "headers": headers})
+        try:
+            return asyncio.run(get_current_user(req, None, session))["sub"]
+        except HTTPException as e:
+            return e.status_code
+
+    with _sqlite_session() as session:
+        _seed_web_world(session)
+        token = DBManagerUsers.create_web_session(session, "U_A")
+        assert call(session, token) == "U_A"
+        assert session.get(WebSession, token) is None, "เก็บ token จริงลง DB"
+        assert call(session, "ปลอม") == 401 and call(session, None) == 401
+
+        old = DBManagerUsers.create_web_session(session, "U_B")
+        for row in session.exec(select(WebSession)).all():
+            if row.user_id == "U_B":
+                row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+                session.add(row)
+        session.commit()
+        assert call(session, old) == 401, "session หมดอายุยังใช้ได้"
+
+        DBManagerUsers.delete_web_session(session, token)
+        assert call(session, token) == 401, "logout แล้วยังใช้ได้"
+    return "ผ่าน 5 กรณี"
+
+
+@check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ส่งไม่ถึงตกไป LINE")
+def _():
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    import http_ece
+    import pywebpush
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    import helper.notify as notify
+    from core.config_settings import settings
+    from model.db import DBManagerPush
+
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
+    point = lambda k: k.public_key().public_bytes(  # noqa: E731
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    vapid, browser = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    auth = b"0123456789abcdef"
+    sub = SimpleNamespace(endpoint="https://push.example/abc", p256dh=b64(point(browser)), auth=b64(auth))
+
+    sent = {}
+
+    def fake_post(url, data=None, headers=None, timeout=None, **_):
+        sent.update(url=url, data=data, headers=headers)
+        return SimpleNamespace(status_code=201, text="", headers={})
+
+    old_post, old_key = pywebpush.requests.post, settings.VAPID_PRIVATE_KEY
+    pywebpush.requests.post = fake_post
+    settings.VAPID_PRIVATE_KEY = b64(vapid.private_numbers().private_value.to_bytes(32, "big"))
+    try:
+        assert notify.send_web_push(sub, {"title": "ทดสอบ", "body": "งบ"}) == 201
+        plain = http_ece.decrypt(sent["data"], private_key=browser, auth_secret=auth, version="aes128gcm")
+        assert json.loads(plain) == {"title": "ทดสอบ", "body": "งบ"}, plain
+        assert sent["headers"]["authorization"].startswith("vapid t="), "ไม่มี VAPID JWT"
+
+        line_calls = []
+        old_line = notify.LineUtils.send_push_notification
+        notify.LineUtils.send_push_notification = lambda uid, **kw: line_calls.append(uid) or True
+        codes = iter([])
+        old_send = notify.send_web_push
+        notify.send_web_push = lambda s, payload: next(codes)
+        try:
+            with _sqlite_session() as session:
+                _seed_web_world(session)
+                DBManagerPush.save_subscription(session, "U_A", "https://p/1", "k", "a")
+                codes = iter([201])
+                assert notify.notify_user(session, "U_A", title="t", body="b") and not line_calls
+                codes = iter([410])
+                assert notify.notify_user(session, "U_A", title="t", body="b") and line_calls == ["U_A"]
+                assert DBManagerPush.get_subscriptions(session, "U_A") == [], "410 แล้วไม่ลบ"
+                # เครื่องเดิมเปลี่ยนบัญชี → ย้ายไปเป็นของคนใหม่ ไม่ซ้ำ
+                DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")
+                DBManagerPush.save_subscription(session, "U_B", "https://p/2", "k", "a")
+                assert not DBManagerPush.get_subscriptions(session, "U_A")
+                assert len(DBManagerPush.get_subscriptions(session, "U_B")) == 1
+                assert not DBManagerPush.delete_subscription(session, "https://p/2", "U_A")
+        finally:
+            notify.LineUtils.send_push_notification = old_line
+            notify.send_web_push = old_send
+    finally:
+        pywebpush.requests.post, settings.VAPID_PRIVATE_KEY = old_post, old_key
+    return "ถอดรหัสตรง, 201 ไม่ส่ง LINE, 410 ลบแล้วตกไป LINE, ย้ายเจ้าของ endpoint"
+
+
+@check("โหมดย้ายไปเว็บ: bot ตอบลิงก์เว็บด้วย reply ไม่จดและไม่เข้า background")
+def _():
+    from fastapi import BackgroundTasks
+
+    import index
+
+    replies = []
+    flags = {"is_web_only_mode": True}
+    tasks = BackgroundTasks()
+    event = {"type": "message", "replyToken": "r1", "source": {"userId": "U_A"},
+             "message": {"type": "text", "text": "ค่าข้าว 60"}}
+    with patch.object(index.Utilities, "get_config_value",
+                      side_effect=lambda key, default: flags.get(key, default)),          patch.object(index.LineUtils, "send_line_reply_v3",
+                      side_effect=lambda **kw: replies.append(kw["text"])),          patch.object(index.LineUtils, "send_push_notification",
+                      side_effect=AssertionError("ห้ามใช้ push")),          patch.object(index.DBManagerUsers, "get_user_onboarding_status",
+                      side_effect=AssertionError("ไม่ควรไปถึงด่าน onboarding")):
+        asyncio.run(index.line_webhook(index.LineWebhook(destination="x", events=[event]), tasks))
+    assert len(replies) == 1 and "/add?webapp=true" in replies[0], replies
+    assert not tasks.tasks, "ยังส่งเข้า background ไปจด"
+    return "ตอบลิงก์ 1 ข้อความ, ไม่จด"
+
+
+@check("รายการประจำ: จดเมื่อถึงวัน เดือนละครั้ง ไม่จดย้อนตอนสร้าง และลบของคนอื่นไม่ได้")
+def _():
+    from datetime import datetime
+
+    from sqlmodel import select
+
+    from model.db import DBManagerRecurring
+    from model.models import Transactions
+
+    with _sqlite_session() as s:
+        _seed_web_world(s)
+        mar10 = datetime(2026, 3, 10, 9)
+        late = DBManagerRecurring.create_recurring(
+            s, "U_A", {"item_name": "ค่าเน็ต", "amount": 599, "category": "อาหาร", "day_of_month": 5}, mar10
+        )
+        rent = DBManagerRecurring.create_recurring(
+            s, "U_A", {"item_name": "ค่าเช่า", "amount": 5000, "category": "อาหาร", "day_of_month": 15}, mar10
+        )
+        assert late.last_run == "2026-03", "วันเลยมาแล้วต้องเริ่มเดือนหน้า"
+
+        def saved():
+            return s.exec(select(Transactions).where(Transactions.source_type == "recurring")).all()
+
+        assert DBManagerRecurring.run_due(s, mar10) == [] and not saved()
+        assert [r.id for r in DBManagerRecurring.run_due(s, datetime(2026, 3, 15, 8))] == [rent.id]
+        assert DBManagerRecurring.run_due(s, datetime(2026, 3, 20, 8)) == [], "จดเบิ้ลในเดือนเดียวกัน"
+        assert len(saved()) == 1 and saved()[0].transaction_date.day == 15, saved()
+        assert len(DBManagerRecurring.run_due(s, datetime(2026, 4, 16, 8))) == 2, "เดือนถัดไปต้องจดทั้งคู่"
+        assert len(saved()) == 3
+        assert not DBManagerRecurring.delete_recurring(s, "U_B", rent.id), "ลบของคนอื่นได้"
+        assert DBManagerRecurring.delete_recurring(s, "U_A", rent.id)
+    return "มี.ค. จด 1 (ค่าเน็ตเริ่มเม.ย.), รันซ้ำไม่เบิ้ล, เม.ย. จด 2"
+
+
+@check("กราฟเทียบเดือน: เรียงเก่า→ใหม่, แยกรับ/จ่าย, รวมหมวดตามแม่, ไม่ปนของคนอื่น")
+def _():
+    from model.db import DBManagerDashboard
+
+    with _sqlite_session() as s:
+        now, food_id, travel_id = _seed_web_world(s)
+        t = DBManagerDashboard.get_monthly_trend(s, "U_A", 3, now)
+        assert len(t["months"]) == 3 and (t["months"][-1]["year"], t["months"][-1]["month"]) == (
+            now.year, now.month), t["months"]
+        cur, prev = t["months"][-1], t["months"][-2]
+        assert cur["expense"] == 145 and cur["income"] == 1000, cur
+        assert cur["by_category"] == {str(food_id): 100, str(travel_id): 40, "none": 5}, cur
+        assert prev["expense"] == 70, "เดือนก่อนต้องมี old 70 (U_B 999 ห้ามปน)"
+        assert {c["name"] for c in t["categories"]} == {"อาหาร", "เดินทาง"}
+    return "3 เดือน, เดือนนี้ จ่าย 145 / รับ 1000, เดือนก่อน 70"
+
+
+@check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")
+def _():
+    from model.db import DBManagerTransactions, merge_edit_discounts
+    from model.models import Attachments
+
+    with _sqlite_session() as session:
+        _now, food, _travel = _seed_web_world(session)
+        session.add(Attachments(id="att_a", user_id="U_A", file_path="x.jpg", file_type="image/jpeg"))
+        session.commit()
+        assert DBManagerTransactions.owns_attachment(session, "att_a", "U_A")
+        assert not DBManagerTransactions.owns_attachment(session, "att_a", "U_B")
+        assert not DBManagerTransactions.owns_attachment(session, "nope", "U_A")
+
+        items = [
+            {"note": n, "amount": a, "category": "อาหาร", "is_actual_item": True, "source_type": "image"}
+            for n, a in (("ข้าว", 80), ("น้ำ", 20))
+        ]
+        result = DBManagerTransactions.confirm_and_save_transaction(
+            session,
+            user_id="U_A",
+            items=merge_edit_discounts(items, [{"item": "ส่วนลด", "amount": 10}]),
+            attachment_id="att_a",
+        )
+        assert result["count"] == 2 and abs(result["total"] - 90) < 0.01, result
+        assert abs(_spent(session, food) - 190) < 0.01
+    return "รูปคนอื่นถูกปฏิเสธ, 100 − 10 = ตัดงบ 90"
 
 
 @check("แก้รายการบนเว็บแล้วย้ายยอดงบตามหมวด/จำนวน/ชนิด")

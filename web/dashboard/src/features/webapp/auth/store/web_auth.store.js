@@ -8,6 +8,8 @@ const AUTH_RECOVER_KEY = "auth_recover_at";
 const OAUTH_STATE_KEY = "line_oauth_state";
 const LIFF_SESSION_KEY = "liff_session";
 const AUTH_RECOVER_COOLDOWN_MS = 60_000;
+// โปรไฟล์ล่าสุด (user_id/ชื่อ/รูป ไม่มี token) ให้เปิดแอปตอนออฟไลน์แล้วจดเข้าคิวได้ — ล้างตอน logout
+const LAST_USER_KEY = "jodnid_last_user";
 let isRecovering = false;
 
 const extractUserId = (user) => {
@@ -23,6 +25,7 @@ export const useWebAuthStore = create((set, get) => ({
   userId: null,
   error: null,
   loading: false,
+  offline: false,
 
   // บันทึกว่า onboard แล้ว และอัปเดต store ด้วย — ไม่งั้น guard จะพากลับ /setup และหน้า /setup
   // ครั้งถัดไปจะแสดงขั้นเลือกหมวดซ้ำ
@@ -40,7 +43,7 @@ export const useWebAuthStore = create((set, get) => ({
 
   // ฟังก์ชัน Initialize ระบบ
   initApp: async (navigate) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, offline: false });
 
     const urlParams = new URLSearchParams(window.location.search);
     // ลิงก์ LIFF (deep link จาก Flex / redirect หลัง liff.login) ที่ถูกเปิดนอกแอป LINE เช่น LINE PC
@@ -56,34 +59,45 @@ export const useWebAuthStore = create((set, get) => ({
       urlParams.get("webapp") === "true" || (!liff.isInClient() && !isLiffLink && !inLiffSession);
     // 🔹 กรณีเปิดผ่าน Web Browser / Desktop
     if (isWebApp) {
-      const storedUser = sessionStorage.getItem("user_info");
-      if (!storedUser || !sessionStorage.getItem("id_token")) {
-        set({ isWebApp: true, isAuth: false, loading: false });
-        return;
-      }
-
+      // ถามตัวตนจาก server ทุกครั้ง: id_token ใน sessionStorage (ถ้ามี) หรือ cookie session 30 วัน
+      // → ปิดแอป PWA แล้วเปิดใหม่ไม่ต้อง login ซ้ำ
       try {
-        const parsedUser = JSON.parse(storedUser);
-        const parsedUserId = extractUserId(parsedUser);
-        const onboardingStatusResponse = await api.get("/api/user/onboarding-status");
-        const isOnboarded = !!onboardingStatusResponse?.data?.is_onboarded;
-
+        const res = await api.get("/api/user/me", { skipAuthRedirect: true });
+        const user = res.data.user_info;
+        sessionStorage.setItem("user_info", JSON.stringify(user));
+        localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
         set({
           isWebApp: true,
-          user: parsedUser,
-          userId: parsedUserId,
+          user,
+          userId: extractUserId(user),
           isAuth: true,
-          isOnboarded,
+          isOnboarded: !!res.data.is_onboarded,
           loading: false,
         });
       } catch (error) {
-        // 401 = token หมดอายุ → recoverSession พาไปหน้า login แล้ว; อย่างอื่นให้ login ใหม่พร้อมข้อความ
+        // ไม่มี response = เน็ตหลุด → อย่าพาไปหน้า login (session อาจยังดีอยู่)
+        // เคย login บนเครื่องนี้ → เข้าแอปแบบออฟไลน์ (จดเข้าคิวได้) ไม่งั้น AuthGuard แสดงหน้าออฟไลน์
+        const lastUser = !error.response && JSON.parse(localStorage.getItem(LAST_USER_KEY) || "null");
+        if (lastUser) {
+          set({
+            isWebApp: true,
+            user: lastUser,
+            userId: extractUserId(lastUser),
+            isAuth: true,
+            offline: true,
+            loading: false,
+          });
+          return;
+        }
         set({
           isWebApp: true,
           isAuth: false,
           loading: false,
+          offline: !error.response,
           error:
-            error.response?.status === 401 ? null : "เชื่อมต่อระบบไม่ได้ กรุณาเข้าสู่ระบบอีกครั้ง",
+            error.response && error.response.status !== 401
+              ? "เชื่อมต่อระบบไม่ได้ กรุณาเข้าสู่ระบบอีกครั้ง"
+              : null,
         });
       }
       return;
@@ -258,6 +272,9 @@ export const useWebAuthStore = create((set, get) => ({
 
   logout: async () => {
     if (!liff.isInClient()) {
+      // ลบ session ฝั่ง server + cookie — เน็ตหลุดก็ยัง logout ฝั่งหน้าเว็บต่อได้
+      await api.post("/api/user/logout", null, { skipAuthRedirect: true }).catch(() => {});
+      localStorage.removeItem(LAST_USER_KEY);
       sessionStorage.removeItem("id_token");
       sessionStorage.removeItem("user_info");
       set({

@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Loader2, Zap } from "lucide-react";
+import { Camera, Loader2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
 import { parseQuickLines } from "../quickEntry";
+import { ScanReview } from "../components/ScanReview";
+import { InstallHint } from "../components/InstallHint";
+import { takeSharedImage } from "../../../../common/lib/pwa";
 
 // วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
 const localDate = (offsetDays = 0) => {
@@ -34,12 +37,13 @@ const toPayload = (item) => ({
   date: item.date,
   is_actual_item: true,
   priority: false,
-  source_type: "web",
+  source_type: item.source_type || "web",
 });
 
 export default function AddTransactionPage() {
   const navigate = useNavigate();
-  const { createTransaction, parseQuickText, undoTransaction } = useWebTransaction();
+  const { createTransaction, parseQuickText, scanReceipt, undoTransaction, pendingCount } =
+    useWebTransaction();
   const amountRef = useRef(null);
   const toastTimer = useRef(null);
   const [categories, setCategories] = useState([]);
@@ -59,6 +63,8 @@ export default function AddTransactionPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [pageError, setPageError] = useState("");
   const [toast, setToast] = useState(null); // { text, undoToken }
+  const [scan, setScan] = useState(null); // ผลสแกนที่รอตรวจ
+  const [scanning, setScanning] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -94,13 +100,40 @@ export default function AddTransactionPage() {
 
   const guessCategory = (name) => history[name.trim().toLowerCase()];
 
-  const save = async (items, label) => {
+  const handleScan = useCallback(async (file) => {
+    if (!file) return;
+    setPageError("");
+    setScan(null);
+    setScanning(true);
+    const result = await scanReceipt(file);
+    setScanning(false);
+    if (!result.success) setPageError(result.error);
+    else if (result.scan.items.length === 0) setPageError("ไม่พบรายการในรูปนี้");
+    else setScan(result.scan);
+  }, [scanReceipt]);
+
+  // รูปที่แชร์เข้าแอปจากแอปธนาคาร/แกลเลอรี (เก็บโดย sw.js)
+  useEffect(() => {
+    takeSharedImage().then(handleScan);
+  }, [handleScan]);
+
+  const handleScanSave = async (items, discounts) => {
+    const saved = await save(
+      items.map((i) => ({ ...i, source_type: "web_image" })),
+      `${items.length} รายการจากรูป`,
+      { attachment_id: scan.attachment_id, discounts },
+    );
+    if (saved) setScan(null);
+  };
+
+  const save = async (items, label, extra = {}) => {
     setPageError("");
     setIsLoading(true);
     const result = await createTransaction({
       // ฟิลด์บังคับของ API (backend ไม่ได้ใช้คำนวณ)
       total: items.reduce((sum, i) => sum + i.amount, 0).toFixed(2),
       items: items.map(toPayload),
+      ...extra,
     });
     setIsLoading(false);
     if (!result.success) {
@@ -108,7 +141,13 @@ export default function AddTransactionPage() {
       return false;
     }
     clearTimeout(toastTimer.current);
-    setToast({ text: `✅ บันทึก ${label} แล้ว`, undoToken: result.undoToken });
+    if (result.queued) {
+      setToast({ text: `📡 ออฟไลน์อยู่ เก็บ ${label} ไว้แล้ว จะส่งให้เองเมื่อต่อเน็ต` });
+      toastTimer.current = setTimeout(() => setToast(null), 6000);
+      return true;
+    }
+    const over = result.overBudget.length > 0 ? ` · ⚠️ งบเกินแล้ว! ${result.overBudget.join(", ")}` : "";
+    setToast({ text: `✅ บันทึก ${label} แล้ว${over}`, undoToken: result.undoToken });
     toastTimer.current = setTimeout(() => setToast(null), 6000);
     return true;
   };
@@ -194,6 +233,53 @@ export default function AddTransactionPage() {
     <div className="min-h-screen text-ink">
       <main className="px-4 sm:px-7 py-6 sm:py-7 pb-32 max-w-2xl">
         <h1 className="text-2xl font-bold tracking-tight mb-5">จดรายการ</h1>
+
+        <InstallHint />
+
+        {/* สแกนสลิป/ใบเสร็จ — ไม่ใส่ capture เพื่อให้เลือกได้ทั้งกล้องและแกลเลอรี */}
+        <label
+          className={`flex items-center justify-center gap-2 min-h-12 mb-4 rounded-card border-2 border-dashed border-primary-soft-strong bg-white text-primary-ink font-semibold text-sm cursor-pointer focus-within:ring-2 focus-within:ring-primary ${
+            scanning ? "opacity-60 pointer-events-none" : ""
+          }`}
+        >
+          {scanning ? (
+            <>
+              <Loader2 size={18} className="animate-spin" aria-hidden="true" /> กำลังอ่านรูป...
+            </>
+          ) : (
+            <>
+              <Camera size={18} aria-hidden="true" /> สแกนสลิป / ใบเสร็จ
+            </>
+          )}
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            disabled={scanning}
+            onChange={(e) => {
+              handleScan(e.target.files[0]);
+              e.target.value = ""; // เลือกรูปเดิมซ้ำได้
+            }}
+          />
+        </label>
+        {scan && (
+          <ScanReview
+            key={scan.attachment_id}
+            scan={scan}
+            categories={categories}
+            today={localDate(0)}
+            saving={isLoading}
+            error={pageError}
+            onSave={handleScanSave}
+            onCancel={() => setScan(null)}
+          />
+        )}
+        {!scan && pageError && <p role="alert" className="text-sm text-red-600 mb-4">⚠️ {pageError}</p>}
+        {pendingCount > 0 && (
+          <p role="status" className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mb-4">
+            📡 รอส่ง {pendingCount} ชุด — จะส่งให้เองเมื่อต่อเน็ต
+          </p>
+        )}
 
         {/* พิมพ์เร็ว: แบบเดียวกับแชท LINE หลายบรรทัดได้ */}
         <form onSubmit={handleQuickSubmit} className="bg-canvas-night text-white rounded-card p-4 mb-4">
@@ -351,8 +437,6 @@ export default function AddTransactionPage() {
               </div>
             )}
           </div>
-
-          {pageError && <p className="text-sm text-red-600">⚠️ {pageError}</p>}
 
           <button
             type="submit"

@@ -90,3 +90,60 @@ class DBManagerDashboard:
         except Exception as e:
             print(f"Error in get_dashboard_data: {str(e)}")
             return {"total_amount": 0, "summary": {}, "transactions": []}
+
+    @staticmethod
+    def get_monthly_trend(
+        session: Session, user_id: str, months: int = 6, now: datetime | None = None
+    ) -> dict:
+        """ยอดรับ/จ่ายย้อนหลัง N เดือน (เก่า→ใหม่) + รายจ่ายแยกหมวดแม่ สำหรับกราฟเทียบเดือน"""
+        now = now or datetime.now()
+        keys = []
+        y, m = now.year, now.month
+        for _ in range(months):
+            keys.append((y, m))
+            y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        keys.reverse()
+        start = datetime(keys[0][0], keys[0][1], 1)
+        end = datetime(now.year + now.month // 12, now.month % 12 + 1, 1)
+
+        rows = session.exec(
+            select(Transactions, Categories)
+            .join(Categories, Transactions.category_id == Categories.id, isouter=True)
+            .where(
+                Transactions.user_id == user_id,
+                Transactions.transaction_date >= start,
+                Transactions.transaction_date < end,
+            )
+        ).all()
+
+        buckets = {k: {"expense": 0.0, "income": 0.0, "by_category": {}} for k in keys}
+        parent_ids = set()
+        for tx, cat in rows:
+            b = buckets.get((tx.transaction_date.year, tx.transaction_date.month))
+            if b is None:
+                continue
+            if tx.transaction_type == "income":
+                b["income"] += tx.amount
+                continue
+            b["expense"] += tx.amount
+            # หมวดลูกรวมขึ้นแม่ เหมือนการตัดงบ
+            cid = (cat.parent_id or cat.id) if cat else None
+            key = str(cid) if cid else "none"
+            b["by_category"][key] = b["by_category"].get(key, 0.0) + tx.amount
+            if cid:
+                parent_ids.add(cid)
+
+        cats = session.exec(select(Categories).where(Categories.id.in_(parent_ids))).all() if parent_ids else []
+        return {
+            "months": [
+                {
+                    "year": y,
+                    "month": m,
+                    "expense": round(b["expense"], 2),
+                    "income": round(b["income"], 2),
+                    "by_category": {k: round(v, 2) for k, v in b["by_category"].items()},
+                }
+                for (y, m), b in buckets.items()
+            ],
+            "categories": [{"id": str(c.id), "name": c.name, "icon": c.icon} for c in cats],
+        }

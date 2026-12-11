@@ -13,6 +13,18 @@ export const useOverviewStore = create((set) => ({
     // เริ่มเป็น true เพื่อไม่ให้หน้าแสดง ฿0 ก่อนเริ่มโหลดจริง
     loading: true,
     error: null,
+    forecast: null,
+
+    // ดึงไม่ได้ก็แค่ไม่แสดงการ์ด หน้าภาพรวมยังใช้ได้
+    fetchForecast: async () => {
+        try {
+            const res = await api.get("/api/forecast");
+            set({ forecast: res.data });
+        } catch (e) {
+            console.error("Fetch forecast error:", e);
+            set({ forecast: null });
+        }
+    },
 
     // 2. ปรับฟังก์ชัน Fetch ข้อมูล
     fetchOverviewStat: async (userId, day, month, year) => {

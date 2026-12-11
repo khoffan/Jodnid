@@ -12,6 +12,84 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 6: ค้นหา, รายการประจำ, กราฟเทียบเดือน, จดตอนออฟไลน์
+
+- `python scripts/verify_pipeline.py` → **65/65** หัวข้อใหม่/เพิ่ม: ค้นหา (ชื่อ/หมวด/ทุกเดือน/ช่วงยอด/`%` ไม่เป็น
+  wildcard/ไม่เห็นของคนอื่น), รายการประจำ (ถึงวันค่อยจด, ไม่เบิ้ลในเดือนเดียว, ไม่จดย้อนตอนสร้าง, ลบของคนอื่นไม่ได้),
+  กราฟเทียบเดือน (เรียงเดือน, แยกรับ/จ่าย, รวมหมวดตามแม่, ไม่ปนของคนอื่น)
+- `alembic upgrade` → `downgrade -1` → `upgrade` ผ่าน (`93768c5b4091`)
+- จอ 390px + uvicorn + Postgres ในเครื่อง (ข้อมูล seed):
+  - ค้นหา "ข้าว" ทุกเดือน → 146 รายการ, เพิ่มยอด ≥ 100 → 25 รายการ, ป้ายยอดสุทธิเป็น "(ผลค้นหา)"
+  - `/trends` 6 เดือน: เดือนนี้ ฿2,962 น้อยกว่าเดือนก่อน 58%, เลือกหมวด + 12 เดือนได้
+  - `/recurring` เพิ่ม/ลบได้ ข้อความบอกเริ่มเดือนนี้/เดือนหน้าถูก
+  - ออฟไลน์: เปิดแอปตอนเน็ตหลุด → เข้าหน้าจดได้ → จด "ทดสอบออฟไลน์ 45" เข้าคิว → เน็ตกลับ → ส่งเอง คิวว่าง
+    → ค้นเจอ 1 รายการ, logout ล้างโปรไฟล์ในเครื่อง; ลบรายการทดสอบผ่าน `delete_user_transaction` แล้ว
+  - ไม่มี console error / API 4xx-5xx
+- ยังไม่ได้ตรวจ: ยิง cron `/api/cron/recurring` จริง (ตรวจ `run_due` ใน verify แทน), มือถือจริง
+
+---
+
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 5: สวิตช์ย้ายไปเว็บ + สถิติช่องทาง
+
+- `python scripts/verify_pipeline.py` → **63/63** หัวข้อใหม่: เปิด `is_web_only_mode` แล้ว webhook ตอบลิงก์เว็บ
+  ด้วย reply 1 ข้อความ ไม่เรียก push ไม่ไปด่าน onboarding ไม่ส่งเข้า background
+- `get_admin_metrics` กับ Postgres ในเครื่อง → `sources_this_month = {'web': 4, 'text': 13}`
+- `seed_config.py` ในเครื่องสร้าง `is_web_only_mode = false`
+- admin console: `npm run lint` / `npm run build` ผ่าน — ยังไม่ได้เปิดดูหน้าจริง (ต้อง login Firebase)
+- ยังไม่ได้ตรวจ: webhook จริงจาก LINE ตอนเปิดสวิตช์
+
+---
+
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 4: Web Push
+
+- `python scripts/verify_pipeline.py` → **62/62** หัวข้อใหม่: เข้ารหัส payload ด้วย `pywebpush` จริงแล้วถอดด้วย
+  กุญแจฝั่งผู้รับได้ตรง + มี VAPID JWT, 201 ไม่ส่ง LINE, 410 ลบ subscription แล้วตกไป LINE, endpoint ย้ายเจ้าของได้
+- `alembic upgrade` → `downgrade -1` → `upgrade` ผ่าน
+- จอ 390px + uvicorn + Postgres ในเครื่อง + VAPID ชั่วคราว (ไม่แตะ `.env`):
+  - กดเปิดแจ้งเตือน → ได้ subscription FCM จริง บันทึกลง DB → กด "ทดลองส่ง" → ส่งผ่าน FCM จริง
+    แจ้งเตือนขึ้นใน SW (`getNotifications()` เห็น "🔔 จดนิด")
+  - push ผ่าน CDP → SW แสดง title/body และเก็บ url ไว้เปิดตอนแตะ
+  - context แบบ incognito: Chrome ไม่รองรับ push → ขึ้น "เปิดแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง"
+  - `pushManager.subscribe` ใน Chromium ทดสอบค้างนาน → ใส่ timeout 20 วิ กันปุ่มค้าง
+- ไม่ได้ยิง cron จริง (จะส่ง LINE ไปหาผู้ใช้ใน DB ที่ไม่มี subscription) — logic ตรวจใน verify แทน
+- ยังไม่ได้ตรวจ: มือถือจริง (Android/iOS), แตะแจ้งเตือนแล้วเปิดหน้า
+
+---
+
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 3: session cookie 30 วัน + เปิดตอนออฟไลน์
+
+- ตาราง `websession` (Alembic `1a29d250be7c`) เก็บ sha256 ของ token, cookie `jodnid_session`
+  HttpOnly + SameSite=Lax + Secure (ยกเว้น `TEST_MODE`) อายุ 30 วัน; `get_current_user` รับ Bearer ก่อน แล้วค่อย cookie
+- เพิ่ม `GET /api/user/me`, `POST /api/user/logout` (public — ต้องลบ cookie ได้แม้ session หมดอายุ)
+- `python scripts/verify_pipeline.py` → **61/61** (หัวข้อใหม่: cookie ถูก/ปลอม/หมดอายุ/logout แล้ว)
+- `alembic upgrade` → `downgrade -1` → `upgrade` บน Postgres ในเครื่องผ่าน
+- ทดสอบจอ 390px (Chromium) กับ uvicorn + Postgres ในเครื่อง ใช้ `/test/login` ในสคริปต์ชั่วคราวแทน LINE Login
+  - ไม่มี cookie → ไป `/login`; login แล้ว cookie HttpOnly, JS อ่านไม่ได้, ไม่มี `id_token` ใน sessionStorage
+  - เปิด context ใหม่ (sessionStorage หาย cookie อยู่ = ปิดแอปแล้วเปิดใหม่) → เข้า `/add`, `/overview` ได้เลย
+  - ออฟไลน์ → หน้า "📡 ไม่มีอินเทอร์เน็ต" ไม่เด้งไป login, กด "ลองใหม่" ตอนออนไลน์กลับเข้าแอปได้
+  - จดรายการ + เลิกทำผ่าน cookie ได้ (ไม่มีแถวค้าง), logout → cookie หาย แถว session ถูกลบ เปิดใหม่ไป `/login`
+- ยังไม่ได้ตรวจ: LINE Login จริง, production — **cookie ใช้ได้เฉพาะเมื่อหน้าเว็บกับ API อยู่ site เดียวกัน**
+  ถ้า deploy คนละโดเมน จะ fallback เป็นแบบเดิม (id_token ~1 ชม. ปิดแอปแล้วต้อง login ใหม่)
+
+---
+
+## 2026-12-07 (+07) — `feature/web-first` ขั้น 1–3: สแกนใบเสร็จ, ภาพรวม/สรุปบนเว็บ, PWA
+
+- เพิ่ม `POST /api/web/transaction/scan` (ไม่เขียน `Transactions`), `GET /api/forecast`,
+  `/web/transaction/add` รับ `attachment_id` (ตรวจเจ้าของ) + `discounts` และคืน `over_budget`
+- `python scripts/verify_pipeline.py` → **60/60**, `npm run lint` / `npm run build` ผ่าน
+- ทดสอบจอ 390px กับ backend จริง + Postgres ในเครื่อง (ข้อมูล seed) + Typhoon จริง
+  ข้าม LINE Login ด้วย dependency override ใน script ชั่วคราว
+  - ใบเสร็จจำลอง 2 ใบ อ่านรายการ/ยอด/ส่วนลดถูก บันทึกแล้วเลิกทำได้ / รูปที่ไม่ใช่ใบเสร็จได้ 422 ข้อความไทย
+  - ภาพรวม, สรุปวัน/เดือน, แก้งบ, แจ้งงบเกิน: ไม่มี console error
+  - PWA: SW ควบคุมหน้า, manifest ไม่มี error, share target อ่านรูปได้, logout ล้างรูปค้าง, คำแนะนำ iOS ปิดได้
+- เวลา OCR ของ Typhoon แกว่ง: 2–10 วินาที มีรอบหนึ่ง 85 วินาที
+- พบข้อมูลจาก production: `current_spent` หมวด "อื่นๆ" ธ.ค. = 3,151.72 ทั้งที่ไม่มีรายจ่ายเดือนนั้น (ยังไม่ได้ตรวจสาเหตุ)
+- ยังไม่ได้ตรวจ: มือถือจริง, ติดตั้ง/แชร์จากแอปจริง, LINE Login จริงใน PWA, Cloudinary (`TEST_MODE=False`),
+  `ocr_bench.py` (ใช้ฟังก์ชัน OCR ตัวเดียวกับ LINE ไม่ได้แก้)
+
+---
+
 ## 2026-12-07 (+07) — `feature/dashboard-redesign-b` ช่องพิมพ์เร็วบนเว็บใช้ LLM แยกรายการ + เลือกหมวดแบบ LINE
 
 - ปัญหา: "ค่าข้าว 110 ค่าน้ำชาเย็น 35 ค่าน้ำ 38" ถูกบันทึกเป็นรายการเดียว ยอด 38 หมวด "อื่นๆ"

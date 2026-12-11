@@ -193,7 +193,8 @@ npm run build && npm run lint
   edit temp) — `initApp` เลือกสาย web เมื่อ `?webapp=true` หรือเปิดนอกแอป LINE (`!liff.isInClient()`)
   **ยกเว้น** URL ที่มี `path` / `liff.state` / `liffClientId` ซึ่งเป็นลิงก์ LIFF (เช่นเปิดจาก LINE PC)
   ต้องไปสาย LIFF เสมอ ไม่งั้น deep link จาก Flex จะหลุดไปหน้า web
-- สาย web ทำเฉพาะงานที่ใช้บนคอมสะดวกกว่า (ประวัติ/แก้/ลบ/export/จดหลายรายการ) ไม่ทำ overview/งบซ้ำกับ LIFF
+- สาย web กำลังจะมาแทน LINE bot (ดู [docs/web-first-plan.md](docs/web-first-plan.md)) จึงมีครบทั้ง
+  จดข้อความ/รูป, ประวัติ/แก้/ลบ/export, ภาพรวม/สรุป/งบ และติดตั้งเป็น PWA ได้ (`public/sw.js`)
   แก้/ลบรายการต้องผ่าน `update_user_transaction` / `delete_user_transaction` ที่ปรับ `current_spent` ให้
 - หน้า `/setup` แยกหน้าจอตาม host: `LiffOnboarding` (stepper มือถือ) กับ `WebOnboarding` (หน้าเดียวบนจอคอม)
   โดย logic ทั้งหมดอยู่ใน `features/dashboard/hooks/useOnboarding.js` — ไฟล์หน้าจอห้ามเรียก API เอง

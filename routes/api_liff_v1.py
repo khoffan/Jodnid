@@ -1,13 +1,15 @@
+import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from ai.ocr import extract_text_from_image
 from ai.text_nlp import extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
-from helper.utils import Utilities
+from helper.utils import LineUtils, Utilities
 from helper.webhook_helper import confirme_data_from_edit
 from middleware.line_auth import (
     ensure_same_user,
@@ -19,9 +21,11 @@ from model.db import (
     DBManagerBudget,
     DBManagerCategories,
     DBManagerDashboard,
+    DBManagerForecast,
     DBManagerTransactions,
     DBManagerUsers,
     build_temp_edit_view,
+    merge_edit_discounts,
     select_billable_items,
 )
 from model.models import get_session
@@ -35,9 +39,15 @@ class LineLoginRequest(BaseModel):
 class LineWebTransactionRequest(BaseModel):
     total: float
     items: list[dict]
+    # มาจากหน้าตรวจใบเสร็จ: รูปที่สแกน และส่วนลด (แยกจาก items เสมอ)
+    attachment_id: str | None = None
+    discounts: list[dict] | None = None
 
 class WebUndoRequest(BaseModel):
     undo_token: str
+
+
+MAX_SCAN_BYTES = 10 * 1024 * 1024
 
 
 class WebParseRequest(BaseModel):
@@ -160,8 +170,19 @@ class LiffApi:
                 message=f"Adding transaction for user_id: {user_id}",
                 user_id=user_id,
             )
+            if req.attachment_id and not DBManagerTransactions.owns_attachment(
+                db, req.attachment_id, user_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail="ไม่พบรูปใบเสร็จนี้"
+                )
             result = DBManagerTransactions.confirm_and_save_transaction(
-                db, temp_id=None, user_id=user_id, edit=False, items=req.items
+                db,
+                temp_id=None,
+                user_id=user_id,
+                edit=False,
+                items=merge_edit_discounts(req.items, req.discounts),
+                attachment_id=req.attachment_id,
             )
             if not result:
                 raise HTTPException(
@@ -172,7 +193,56 @@ class LiffApi:
                 "success": True,
                 "message": "Transaction added",
                 "undo_token": result.get("undo_token"),
+                "over_budget": [
+                    b["category_name"]
+                    for b in result.get("budgets", [])
+                    if b["current_spent"] > b["amount"]
+                ],
             }
+
+        # สแกนสลิป/ใบเสร็จบนเว็บ: pipeline เดียวกับรูปที่ส่งใน LINE แต่ยังไม่บันทึกรายการ
+        # (def ธรรมดา → รันใน threadpool ไม่บล็อก event loop ระหว่าง OCR)
+        # shortcut: ทำจบใน request เดียว ถ้า OCR ช้าเกิน timeout ของ host ให้เปลี่ยนเป็น job + poll
+        @router.post("/web/transaction/scan")
+        def scan_web_receipt(
+            file: UploadFile = File(...),
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            image_bytes = file.file.read(MAX_SCAN_BYTES + 1)
+            if len(image_bytes) > MAX_SCAN_BYTES:
+                raise HTTPException(status_code=413, detail="รูปใหญ่เกิน 10 MB")
+            processed = Utilities.pre_process_image_file(image_bytes)
+            if processed is None:
+                raise HTTPException(status_code=415, detail="ไฟล์นี้ไม่ใช่รูปภาพที่อ่านได้")
+
+            image_id = f"web-{uuid.uuid4()}"
+            ocr = extract_text_from_image(
+                processed,
+                f"{image_id}.jpg",
+                settings.TYPHOON_API_KEY,
+                user_id=user_id,
+                session=db,
+                logger=logger,
+            )
+            if not ocr.get("success"):
+                raise HTTPException(
+                    status_code=422,
+                    detail="อ่านรูปนี้ไม่ได้ ลองใช้รูปใบเสร็จหรือสลิปที่ชัดขึ้น",
+                )
+            saved_path = LineUtils.save_line_image(user_id, image_id, image_bytes)
+            attachment_id = saved_path and DBManagerTransactions.create_attachment_record(
+                db, user_id=user_id, file_path=saved_path
+            )
+            return {**build_temp_edit_view(ocr["text"]), "attachment_id": attachment_id}
+
+        @router.get("/forecast")
+        def get_forecast(
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            return DBManagerForecast.get_month_forecast(db, ensure_same_user(user))
 
         # ช่องพิมพ์เร็วบนเว็บ: ให้ LLM ตัวเดียวกับ LINE แยกรายการ + เลือกหมวด — ไม่บันทึกอะไร
         # (def ธรรมดา → FastAPI รันใน threadpool ไม่บล็อก event loop ตอนรอ LLM)

@@ -1,10 +1,23 @@
 import { useState } from "react";
 import { useLocation } from "react-router";
-import { List, LogOut, Menu, Plus, SlidersHorizontal, X } from "lucide-react";
+import {
+  BarChart3,
+  CalendarDays,
+  Home,
+  List,
+  LogOut,
+  Menu,
+  Plus,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 
 const ITEMS = [
   { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" /> },
   { path: "/add", label: "เพิ่มรายการ", icon: <Plus size={18} aria-hidden="true" /> },
+  { path: "/overview", label: "ภาพรวมงบ", icon: <Home size={18} aria-hidden="true" /> },
+  { path: "/summary/daily", label: "สรุปวันนี้", icon: <CalendarDays size={18} aria-hidden="true" /> },
+  { path: "/summary/monthly", label: "สรุปเดือนนี้", icon: <BarChart3 size={18} aria-hidden="true" /> },
   { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" /> },
 ];
 

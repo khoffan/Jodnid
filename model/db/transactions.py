@@ -347,6 +347,12 @@ class DBManagerTransactions:
             print(f"Error in create_attachment_record: {str(e)}")
             return None
 
+    @staticmethod
+    def owns_attachment(session: Session, attachment_id: str, user_id: str) -> bool:
+        """attachment_id ที่ client ส่งมาต้องเป็นรูปของผู้ใช้คนนั้นเอง"""
+        attachment = session.get(Attachments, attachment_id)
+        return attachment is not None and attachment.user_id == user_id
+
     # ดึงข้อมูล temp transaction เพื่อแสดงผลก่อนยืนยัน (กรณีมี temp_id)
     @staticmethod
     def get_temp_transaction_data(session: Session, temp_id):

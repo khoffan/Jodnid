@@ -49,7 +49,11 @@ export const useWebTransaction = create((set) => ({
   createTransaction: async (transaction) => {
     try {
       const res = await api.post("/api/web/transaction/add", transaction);
-      return { success: !!res.data.success, undoToken: res.data.undo_token };
+      return {
+        success: !!res.data.success,
+        undoToken: res.data.undo_token,
+        overBudget: res.data.over_budget || [],
+      };
     } catch (error) {
       console.error("Error creating transaction:", error);
       return { success: false, error: errorDetail(error, "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง") };
@@ -63,6 +67,21 @@ export const useWebTransaction = create((set) => ({
       return { success: true, items: res.data.items };
     } catch (error) {
       return { success: false, error: errorDetail(error, "วิเคราะห์รายการไม่สำเร็จ") };
+    }
+  },
+
+  // อ่านสลิป/ใบเสร็จจากรูป (ยังไม่บันทึกรายการ)
+  scanReceipt: async (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      // instance ตั้ง Content-Type เป็น JSON ไว้ ต้อง override ไม่งั้น axios แปลง FormData เป็น JSON
+      const res = await api.post("/api/web/transaction/scan", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return { success: true, scan: res.data };
+    } catch (error) {
+      return { success: false, error: errorDetail(error, "อ่านรูปไม่สำเร็จ กรุณาลองใหม่") };
     }
   },
 

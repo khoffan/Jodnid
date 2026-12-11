@@ -1564,6 +1564,34 @@ def _():
     return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวดและแบ่งหน้าได้"
 
 
+@check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")
+def _():
+    from model.db import DBManagerTransactions, merge_edit_discounts
+    from model.models import Attachments
+
+    with _sqlite_session() as session:
+        _now, food, _travel = _seed_web_world(session)
+        session.add(Attachments(id="att_a", user_id="U_A", file_path="x.jpg", file_type="image/jpeg"))
+        session.commit()
+        assert DBManagerTransactions.owns_attachment(session, "att_a", "U_A")
+        assert not DBManagerTransactions.owns_attachment(session, "att_a", "U_B")
+        assert not DBManagerTransactions.owns_attachment(session, "nope", "U_A")
+
+        items = [
+            {"note": n, "amount": a, "category": "อาหาร", "is_actual_item": True, "source_type": "image"}
+            for n, a in (("ข้าว", 80), ("น้ำ", 20))
+        ]
+        result = DBManagerTransactions.confirm_and_save_transaction(
+            session,
+            user_id="U_A",
+            items=merge_edit_discounts(items, [{"item": "ส่วนลด", "amount": 10}]),
+            attachment_id="att_a",
+        )
+        assert result["count"] == 2 and abs(result["total"] - 90) < 0.01, result
+        assert abs(_spent(session, food) - 190) < 0.01
+    return "รูปคนอื่นถูกปฏิเสธ, 100 − 10 = ตัดงบ 90"
+
+
 @check("แก้รายการบนเว็บแล้วย้ายยอดงบตามหมวด/จำนวน/ชนิด")
 def _():
     from model.db import DBManagerTransactions

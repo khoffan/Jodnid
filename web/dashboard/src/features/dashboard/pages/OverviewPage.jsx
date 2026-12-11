@@ -5,11 +5,14 @@ import { useOverviewStore } from "../store/overview.store";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
 import { StatCard } from "../components/dashboard/StatCard";
 import { CategoryItem } from "../components/dashboard/CategoryItem";
+import { ForecastCard } from "../components/dashboard/ForecastCard";
 
 const RING = 2 * Math.PI * 64;
 
-export const OverviewPage = ({ userId }) => {
-  const { overviewStat, loading, error, fetchOverviewStat } = useOverviewStore();
+// showNav: แถบเมนูลอยของ LIFF — สาย web มี WebNavbar อยู่แล้ว
+export const OverviewPage = ({ userId, showNav = true }) => {
+  const { overviewStat, loading, error, forecast, fetchOverviewStat, fetchForecast } =
+    useOverviewStore();
 
   useEffect(() => {
     if (userId) {
@@ -20,8 +23,9 @@ export const OverviewPage = ({ userId }) => {
         now.getMonth() + 1,
         now.getFullYear(),
       );
+      fetchForecast();
     }
-  }, [userId, fetchOverviewStat]);
+  }, [userId, fetchOverviewStat, fetchForecast]);
 
   if (loading) return <div className="p-5"><LoadingSkeleton /></div>;
   if (error) return <div className="p-10 text-center text-sm text-red-600">⚠️ {error}</div>;
@@ -103,6 +107,7 @@ export const OverviewPage = ({ userId }) => {
       </section>
 
       <main className="-mt-8 relative bg-canvas-soft rounded-t-3xl px-4 pt-5 space-y-3">
+        <ForecastCard forecast={forecast} />
         <div className="flex justify-between items-center px-1">
           <h2 className="text-base font-bold text-ink">หมวดหมู่</h2>
           <Link to="/setup" className="text-sm font-semibold text-primary-ink">
@@ -121,6 +126,7 @@ export const OverviewPage = ({ userId }) => {
       </main>
 
       {/* ทางไปหน้าอื่นของ LIFF (เดิมเข้าได้จากลิงก์ใน LINE เท่านั้น) */}
+      {showNav && (
       <nav aria-label="เมนูหลัก" className="fixed bottom-5 inset-x-0 mx-auto max-w-md px-4">
         <div className="grid grid-cols-4 gap-1 bg-canvas-night rounded-full p-1.5 shadow-overlay">
           <Link
@@ -153,6 +159,7 @@ export const OverviewPage = ({ userId }) => {
           </Link>
         </div>
       </nav>
+      )}
     </div>
   );
 };

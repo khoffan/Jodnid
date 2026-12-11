@@ -12,6 +12,23 @@
 
 ---
 
+## 2026-12-07 (+07) — `feature/web-first` ขั้น 1–3: สแกนใบเสร็จ, ภาพรวม/สรุปบนเว็บ, PWA
+
+- เพิ่ม `POST /api/web/transaction/scan` (ไม่เขียน `Transactions`), `GET /api/forecast`,
+  `/web/transaction/add` รับ `attachment_id` (ตรวจเจ้าของ) + `discounts` และคืน `over_budget`
+- `python scripts/verify_pipeline.py` → **60/60**, `npm run lint` / `npm run build` ผ่าน
+- ทดสอบจอ 390px กับ backend จริง + Postgres ในเครื่อง (ข้อมูล seed) + Typhoon จริง
+  ข้าม LINE Login ด้วย dependency override ใน script ชั่วคราว
+  - ใบเสร็จจำลอง 2 ใบ อ่านรายการ/ยอด/ส่วนลดถูก บันทึกแล้วเลิกทำได้ / รูปที่ไม่ใช่ใบเสร็จได้ 422 ข้อความไทย
+  - ภาพรวม, สรุปวัน/เดือน, แก้งบ, แจ้งงบเกิน: ไม่มี console error
+  - PWA: SW ควบคุมหน้า, manifest ไม่มี error, share target อ่านรูปได้, logout ล้างรูปค้าง, คำแนะนำ iOS ปิดได้
+- เวลา OCR ของ Typhoon แกว่ง: 2–10 วินาที มีรอบหนึ่ง 85 วินาที
+- พบข้อมูลจาก production: `current_spent` หมวด "อื่นๆ" ธ.ค. = 3,151.72 ทั้งที่ไม่มีรายจ่ายเดือนนั้น (ยังไม่ได้ตรวจสาเหตุ)
+- ยังไม่ได้ตรวจ: มือถือจริง, ติดตั้ง/แชร์จากแอปจริง, LINE Login จริงใน PWA, Cloudinary (`TEST_MODE=False`),
+  `ocr_bench.py` (ใช้ฟังก์ชัน OCR ตัวเดียวกับ LINE ไม่ได้แก้)
+
+---
+
 ## 2026-12-07 (+07) — `feature/dashboard-redesign-b` ช่องพิมพ์เร็วบนเว็บใช้ LLM แยกรายการ + เลือกหมวดแบบ LINE
 
 - ปัญหา: "ค่าข้าว 110 ค่าน้ำชาเย็น 35 ค่าน้ำ 38" ถูกบันทึกเป็นรายการเดียว ยอด 38 หมวด "อื่นๆ"

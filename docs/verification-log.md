@@ -12,6 +12,18 @@
 
 ---
 
+## 2026-12-11 (+07) — `hotfix/add-transaction-temp-id`: บันทึกรายการบนเว็บพัง (หลัง 7b)
+
+- อาการบน production: `POST /api/web/transaction/add` → `TypeError: confirm_and_save_transaction() got an
+  unexpected keyword argument 'temp_id'` — 7b ลบ parameter แต่ route ยังส่ง `temp_id=None`
+- `verify_pipeline.py` ไม่จับได้เพราะไม่มีหัวข้อไหนเรียก route นี้ → เพิ่มหัวข้อ "ทุกจุดที่เรียก
+  DBManager*/Utilities ส่ง argument ตรงกับ signature จริง" (AST + `inspect.signature().bind`, 88 จุด)
+  โค้ดก่อนแก้ → FAIL ชี้ `api_liff_v1.py:295`, หลังแก้ → **53/53**
+- smoke ในเครื่อง (TestClient + cookie session จริง + Postgres localhost): ก่อนแก้ได้ `TypeError` เดียวกัน,
+  หลังแก้ add → 201 + `undo_token`, undo → 200
+
+---
+
 ## 2026-12-11 (+07) — `feature/remove-bot`: ขั้น 7b ตัดโค้ด LINE bot
 
 - `python scripts/verify_pipeline.py` → **52/52** (ลดจาก 65 เพราะลบหัวข้อของ Flex / webhook / bypass /

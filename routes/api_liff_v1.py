@@ -294,7 +294,6 @@ class LiffApi:
                 )
             result = DBManagerTransactions.confirm_and_save_transaction(
                 db,
-                temp_id=None,
                 user_id=user_id,
                 edit=False,
                 items=merge_edit_discounts(req.items, req.discounts),

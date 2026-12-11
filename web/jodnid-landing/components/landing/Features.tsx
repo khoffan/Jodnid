@@ -5,7 +5,7 @@ import { FeatureItem } from "@/types/landing";
 const features: FeatureItem[] = [
   {
     title: "สแกนสลิปอัจฉริยะ",
-    desc: "ส่งรูปสลิปธนาคารเข้า LINE AI จะอ่านยอดเงินและแยก VAT ให้ทันทีไม่ต้องพิมพ์เอง",
+    desc: "ถ่ายหรือเลือกรูปสลิปธนาคาร AI จะอ่านยอดเงินและแยก VAT ให้ทันทีไม่ต้องพิมพ์เอง",
     icon: "📸",
     color: "bg-blue-50 text-blue-600",
   },
@@ -63,11 +63,11 @@ const Features: React.FC = () => {
             <div className="flex gap-4">
               <div className="p-4 bg-white/5 rounded-2xl border border-white/10 backdrop-blur-sm">
                 <p className="text-white font-bold mb-1">รูปถ่ายจริง</p>
-                <p className="text-white-300 text-xs text-nowrap">อ่านยอดสุทธิได้แม้ถ่ายเอียง</p>
+                <p className="text-slate-300 text-xs text-nowrap">อ่านยอดสุทธิได้แม้ถ่ายเอียง</p>
               </div>
               <div className="p-4 bg-white/5 rounded-2xl border border-white/10 backdrop-blur-sm">
                 <p className="text-white font-bold mb-1">ประมาณ 5 วินาที</p>
-                <p className="text-white-300 text-xs text-nowrap">ความเร็วในการสแกน</p>
+                <p className="text-slate-300 text-xs text-nowrap">ความเร็วในการสแกน</p>
               </div>
             </div>
           </div>

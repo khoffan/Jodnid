@@ -39,13 +39,12 @@ const Navbar: React.FC = () => {
               {link.label}
             </Link>
           ))}
-          <Button size="sm" variant="line">เพิ่มเพื่อน</Button>
-          <Button size="sm" variant="web" navigate="https://jodnid.vercel.app" imageSrc="/internet.png" >เริ่มเลย</Button>
+          <Button size="sm">เข้าใช้งาน</Button>
         </div>
 
         {/* Mobile Button (Simple Version) */}
         <div className="md:hidden">
-          <Button size="sm" variant="line">เริ่มเลย</Button>
+          <Button size="sm">เข้าใช้งาน</Button>
         </div>
       </div>
     </nav>

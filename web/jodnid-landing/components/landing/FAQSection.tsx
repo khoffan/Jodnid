@@ -2,6 +2,7 @@
 
 import { FAQCategory } from "@/types/landing";
 import React, { useState } from "react";
+import { APP_URL } from "../ui/Button";
 
 interface FAQSectionProps {
   faqData: FAQCategory[];
@@ -106,12 +107,15 @@ export const FAQSection: React.FC<FAQSectionProps> = ({ faqData }) => {
         <div className="mt-16 text-center bg-gradient-to-r from-indigo-500 to-purple-600 rounded-3xl p-8 sm:p-12 shadow-xl shadow-indigo-100 text-white">
           <h4 className="text-xl sm:text-2xl font-black mb-2">ยังมีข้อสงสัยด้านอื่นอยู่ใช่ไหม?</h4>
           <p className="text-sm text-indigo-100 mb-6 max-w-md mx-auto">
-            ลองทักมาคุยกับ JodNid โดยตรงบน LINE
+            ลองเปิดใช้งาน JodNid ดูเลย ใช้ฟรี
             เพื่อสัมผัสประสบการณ์จดบัญชีที่ง่ายที่สุดได้ทันทีครับ
           </p>
-          <button className="bg-primary hover:bg-primary-deep text-on-primary font-black px-8 py-3.5 rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 text-sm sm:text-base">
-            💬 เพิ่มเพื่อนบน LINE เลย
-          </button>
+          <a
+            href={APP_URL}
+            className="inline-block bg-primary hover:bg-primary-deep text-on-primary font-black px-8 py-3.5 rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 text-sm sm:text-base"
+          >
+            🚀 เริ่มใช้งานเลย
+          </a>
         </div>
       </div>
     </section>

@@ -10,14 +10,14 @@ const Hero: React.FC = () => {
         </div>
         <h1 className="text-5xl md:text-8xl font-black mb-8 leading-[1.1] tracking-tight">
           จดบัญชีง่าย ๆ <br />
-          <span className="text-transparent bg-clip-text bg-linear-to-r from-primary to-primary-ink">ผ่าน LINE Chat</span>
+          <span className="text-transparent bg-clip-text bg-linear-to-r from-primary to-primary-ink">แค่พิมพ์หรือถ่ายสลิป</span>
         </h1>
         <p className="text-gray-500 text-lg md:text-xl mb-10 max-w-2xl mx-auto">
-          สแกนสลิปและทำสรุปบัญชีอัตโนมัติด้วย AI
-          ไม่ต้องดาวน์โหลดแอปให้หนักเครื่อง
+          AI อ่านสลิป แยกหมวด และตัดงบให้อัตโนมัติ
+          เปิดบนเว็บแล้วเพิ่มลงหน้าจอโฮมได้เลย ไม่ต้องโหลดแอปจาก Store
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-          <Button size="lg" variant="line">เพิ่มเพื่อนบน LINE</Button>
+          <Button size="lg">เริ่มใช้งานฟรี</Button>
           <Button size="lg" variant="secondary" navigate="#how-it-works">วิธีใช้งาน</Button>
         </div>
       </div>

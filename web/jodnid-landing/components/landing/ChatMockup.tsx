@@ -2,11 +2,11 @@ import React from "react";
 
 const ChatMockup: React.FC = () => {
   return (
-    <div className="bg-[#7494C4] rounded-[3rem] p-5 shadow-2xl border-[10px] border-slate-900 aspect-[9/18] w-full max-w-[320px] mx-auto">
-      {/* LINE Header */}
+    <div className="bg-slate-800 rounded-[3rem] p-5 shadow-2xl border-[10px] border-slate-900 aspect-[9/18] w-full max-w-[320px] mx-auto">
+      {/* App Header */}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-9 h-9 bg-primary rounded-full flex items-center justify-center text-on-primary font-bold text-xs">J</div>
-        <div className="text-white text-[11px] font-bold">JodNid AI Bot</div>
+        <div className="text-white text-[11px] font-bold">JodNid · จดรายการ</div>
       </div>
 
       {/* Message Area */}
@@ -20,7 +20,7 @@ const ChatMockup: React.FC = () => {
             <p className="text-[11px] font-black text-primary-ink mb-2 italic">✨ วิเคราะห์สลิปสำเร็จ!</p>
             <div className="text-[10px] text-slate-700 space-y-1">
               <p>💰 ยอดอาหาร: ฿180.00</p>
-              <p>💰 ยอดกสนเดินทาง: ฿60.00</p>
+              <p>💰 ยอดค่าเดินทาง: ฿60.00</p>
               <hr className="my-1 border-slate-100" />
               <p className="font-black text-slate-900">รวมทั้งสิ้น: ฿240.00</p>
             </div>

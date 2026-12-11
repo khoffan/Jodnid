@@ -15,7 +15,7 @@
 | 4 | แจ้งเตือนผ่าน Web Push แทน LINE push | ✅ (เหลือตั้ง VAPID บน server + ทดสอบเครื่องจริง) |
 | 5 | ย้ายผู้ใช้แล้วปิด bot | 🟡 โค้ดพร้อม เหลืองานใน LINE console |
 | 6 | ฟีเจอร์ที่เหนือกว่า LINE | ✅ (เหลือตั้ง cron `/api/cron/recurring`) |
-| 7 | ล้าง LIFF แล้วตามด้วยโค้ด bot (หลังปิด webhook) | ⬜ |
+| 7 | ล้าง LIFF แล้วตามด้วยโค้ด bot (หลังปิด webhook) | 🟡 7a เสร็จใน `feature/remove-liff` รอ merge |
 
 ---
 
@@ -113,16 +113,22 @@
 **merge ได้หลังปิด webhook เท่านั้น** — ก่อนหน้านั้นปุ่ม "แก้ไข" ใน Flex (`liff.line.me/...?path=/edit-temp/...`)
 และข้อความ "เปิด LIFF" ของ bot ยังพาไปหา LIFF อยู่
 
-**7a — ตัด LIFF** (branch `feature/remove-liff` แตกจาก `feature/web-first`)
-- ⬜ frontend: ลบ `LiffPage`, `LiffOnboarding`, หน้า edit-temp, `@line/liff` และสาย LIFF ใน `web_auth.store.js`
-  (`initApp` เหลือสายเว็บสายเดียว) — เก็บ `OverviewPage`, `Dashboard` ที่เว็บใช้
-- ⬜ backend: `get_current_user` รับแค่ cookie session, `/api/user` รับแค่ `code`, ลบ route ที่มีแต่ LIFF ใช้
-- ⬜ `verify_pipeline.py`: ปรับหัวข้อที่ผูกกับ LIFF
-- ⬜ env: เลิกใช้ `VITE_LINE_LIFF_ID*` / `LINE_LIFF_ID*`
-- ⬜ LINE console: ลบ LIFF app หลัง deploy
+**7a — ตัด LIFF** (branch `feature/remove-liff` แตกจาก `feature/web-first`) — โค้ดเสร็จ รอ merge
+- ✅ frontend: ลบ `LiffPage`, หน้า edit-temp, `@line/liff`, แถบเมนูลอยของ LIFF ใน `OverviewPage`
+  `web_auth.store.js` เหลือสายเว็บสายเดียว, ไม่ส่ง Bearer/ไม่เก็บ `id_token` แล้ว
+  `LiffOnboarding` → `MobileOnboarding` (ไม่ได้ใช้ LIFF SDK อยู่แล้ว) `/setup` เลือกตามขนาดจอ
+- ✅ backend: `get_current_user` รับแค่ cookie session, `/api/user` รับแค่ `code` และไม่ส่ง `id_token` กลับ
+  ลบ `GET/DELETE /api/temp-transaction/{id}`, `POST /api/transactions/confirm-bulk`
+- ✅ `verify_pipeline.py`: ลบหัวข้อ "Flex ลิงก์ไป route ของ LIFF", หัวข้อ onboarding ใช้ชื่อไฟล์ใหม่
+- ✅ CLAUDE.md ส่วน dashboard/auth
+- ⬜ **ก่อน merge:** ปิด webhook แล้ว + หน้าเว็บกับ API อยู่ site เดียวกัน (ไม่มี Bearer สำรองแล้ว —
+  ข้ามโดเมน = login ไม่ได้เลย)
+- ⬜ หลัง deploy: ลบ `VITE_LINE_LIFF_ID*` ใน env ของ Vercel, ลบ LIFF app ใน LINE console
+  (`LINE_LIFF_ID*` ฝั่ง backend ยังต้องมีจนกว่าจะทำ 7b เพราะ Flex ยังอ้าง)
 
 **7b — ตัดโค้ด bot** (ทำหลัง 7a)
 - ⬜ webhook, Flex, ข้อความตอบกลับ, `TempTransactions`, `LineUtils` ส่วน Messaging API
+  รวม `confirme_data_from_edit` (หลัง 7a ไม่มีโค้ดจริงเรียกแล้ว เหลือแค่ verify) และ `LINE_LIFF_ID*` ใน `Settings`
 - ⬜ `notify_user` เหลือ Web Push อย่างเดียว
 - ⬜ env: `LINE_CHANNEL_ACCESS_TOKEN*`
 

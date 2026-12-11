@@ -1,5 +1,5 @@
 // service worker ของ JodNid: เปิดแอปเร็ว/เปิดได้ตอนเน็ตหลุด + รับรูปที่แชร์เข้ามา
-// ไม่ cache API (คนละ origin) — ตัวเลขเงินต้องสดเสมอ
+// ไม่ cache API (/api ถูก Vercel ส่งต่อไป backend) — ตัวเลขเงินต้องสดเสมอ
 const CACHE = "jodnid-v1";
 const SHARE_CACHE = "jodnid-share"; // ชื่อเดียวกับใน src/common/lib/pwa.js
 

@@ -229,7 +229,9 @@ npm run build && npm run lint
 - ❌ ห้ามแปลง `.jsx` เป็น `.tsx` ใน dashboard/admin (TypeScript ใช้เฉพาะ landing)
 - ❌ ห้ามเพิ่ม state management ตัวอื่น (Redux, Context สำหรับ global state) — ใช้ Zustand
 - ❌ ห้ามเอา `@line/liff` กลับมา — login ทำผ่าน LINE Login (OAuth) ใน `web_auth.store.js` ที่เดียว
-- ❌ ห้ามแก้ `web/dashboard/vercel.json` (SPA rewrite ทุก path ไป `index.html`) โดยไม่จำเป็น
+- ❌ ห้ามแก้ `web/dashboard/vercel.json` โดยไม่จำเป็น — rewrite แรกส่ง `/api/*` ไป backend บน Render
+  (ให้ cookie session เป็น first-party; production ตั้ง `VITE_API_URL` เป็นค่าว่าง) อันที่สองคือ SPA rewrite
+  ทุก path ไป `index.html` — ลำดับสำคัญ ห้ามสลับ
 
 ### Style
 

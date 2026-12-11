@@ -27,6 +27,14 @@ class Users(SQLModel, table=True):
     attachments: List["Attachments"] = Relationship(back_populates="user")
 
 
+# --- session ของเว็บ (cookie HttpOnly) เก็บแค่ hash ของ token ไม่เก็บตัวจริง ---
+class WebSession(SQLModel, table=True):
+    token_hash: str = Field(primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
+
+
 # --- 2. ตาราง Attachments (เก็บข้อมูลไฟล์แยกต่างหาก) ---
 class Attachments(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

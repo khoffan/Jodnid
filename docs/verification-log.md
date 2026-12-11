@@ -12,6 +12,23 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 3: session cookie 30 วัน + เปิดตอนออฟไลน์
+
+- ตาราง `websession` (Alembic `1a29d250be7c`) เก็บ sha256 ของ token, cookie `jodnid_session`
+  HttpOnly + SameSite=Lax + Secure (ยกเว้น `TEST_MODE`) อายุ 30 วัน; `get_current_user` รับ Bearer ก่อน แล้วค่อย cookie
+- เพิ่ม `GET /api/user/me`, `POST /api/user/logout` (public — ต้องลบ cookie ได้แม้ session หมดอายุ)
+- `python scripts/verify_pipeline.py` → **61/61** (หัวข้อใหม่: cookie ถูก/ปลอม/หมดอายุ/logout แล้ว)
+- `alembic upgrade` → `downgrade -1` → `upgrade` บน Postgres ในเครื่องผ่าน
+- ทดสอบจอ 390px (Chromium) กับ uvicorn + Postgres ในเครื่อง ใช้ `/test/login` ในสคริปต์ชั่วคราวแทน LINE Login
+  - ไม่มี cookie → ไป `/login`; login แล้ว cookie HttpOnly, JS อ่านไม่ได้, ไม่มี `id_token` ใน sessionStorage
+  - เปิด context ใหม่ (sessionStorage หาย cookie อยู่ = ปิดแอปแล้วเปิดใหม่) → เข้า `/add`, `/overview` ได้เลย
+  - ออฟไลน์ → หน้า "📡 ไม่มีอินเทอร์เน็ต" ไม่เด้งไป login, กด "ลองใหม่" ตอนออนไลน์กลับเข้าแอปได้
+  - จดรายการ + เลิกทำผ่าน cookie ได้ (ไม่มีแถวค้าง), logout → cookie หาย แถว session ถูกลบ เปิดใหม่ไป `/login`
+- ยังไม่ได้ตรวจ: LINE Login จริง, production — **cookie ใช้ได้เฉพาะเมื่อหน้าเว็บกับ API อยู่ site เดียวกัน**
+  ถ้า deploy คนละโดเมน จะ fallback เป็นแบบเดิม (id_token ~1 ชม. ปิดแอปแล้วต้อง login ใหม่)
+
+---
+
 ## 2026-12-07 (+07) — `feature/web-first` ขั้น 1–3: สแกนใบเสร็จ, ภาพรวม/สรุปบนเว็บ, PWA
 
 - เพิ่ม `POST /api/web/transaction/scan` (ไม่เขียน `Transactions`), `GET /api/forecast`,

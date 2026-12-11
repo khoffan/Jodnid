@@ -5,6 +5,8 @@ const API_URL = import.meta.env.VITE_API_URL;
 //setup core axios export api
 const api = axios.create({
   baseURL: API_URL,
+  // ส่ง cookie session ของเว็บ (HttpOnly) ไปด้วย — ใช้ได้เมื่อหน้าเว็บกับ API อยู่ site เดียวกัน
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
@@ -27,7 +29,8 @@ export const setUnauthorizedHandler = (handler) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && onUnauthorized) {
+    // skipAuthRedirect: ตอนเช็ค session ครั้งแรก 401 แปลว่ายังไม่ login ไม่ใช่ session หลุด
+    if (error.response?.status === 401 && onUnauthorized && !error.config?.skipAuthRedirect) {
       onUnauthorized();
     }
     return Promise.reject(error);

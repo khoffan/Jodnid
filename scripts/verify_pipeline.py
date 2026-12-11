@@ -740,7 +740,7 @@ def _():
 
 
 # route ของ LIFF ที่ตั้งใจให้เรียกได้โดยไม่มี token: login (แลก token เอง)
-_LIFF_PUBLIC_ROUTES = {"POST /api/user"}
+_LIFF_PUBLIC_ROUTES = {"POST /api/user", "POST /api/user/logout"}
 
 
 @check("ทุก route ของ LIFF ต้องผ่าน get_current_user (ยกเว้น login)")
@@ -1562,6 +1562,47 @@ def _():
         )
         assert len(paged["items"]) == 2 and paged["total"] == 4, paged
     return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวดและแบ่งหน้าได้"
+
+
+@check("session เว็บ: cookie ถูกต้องได้ sub ของเจ้าของ, หมดอายุ/ลบแล้ว/ปลอม ได้ 401, DB ไม่เก็บ token จริง")
+def _():
+    import asyncio
+    from datetime import datetime, timedelta
+
+    from fastapi import HTTPException
+    from sqlmodel import select
+    from starlette.requests import Request
+
+    from middleware.line_auth import SESSION_COOKIE, get_current_user
+    from model.db import DBManagerUsers
+    from model.models import WebSession
+
+    def call(session, token):
+        headers = [(b"cookie", f"{SESSION_COOKIE}={token}".encode())] if token else []
+        req = Request({"type": "http", "headers": headers})
+        try:
+            return asyncio.run(get_current_user(req, None, session))["sub"]
+        except HTTPException as e:
+            return e.status_code
+
+    with _sqlite_session() as session:
+        _seed_web_world(session)
+        token = DBManagerUsers.create_web_session(session, "U_A")
+        assert call(session, token) == "U_A"
+        assert session.get(WebSession, token) is None, "เก็บ token จริงลง DB"
+        assert call(session, "ปลอม") == 401 and call(session, None) == 401
+
+        old = DBManagerUsers.create_web_session(session, "U_B")
+        for row in session.exec(select(WebSession)).all():
+            if row.user_id == "U_B":
+                row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+                session.add(row)
+        session.commit()
+        assert call(session, old) == 401, "session หมดอายุยังใช้ได้"
+
+        DBManagerUsers.delete_web_session(session, token)
+        assert call(session, token) == 401, "logout แล้วยังใช้ได้"
+    return "ผ่าน 5 กรณี"
 
 
 @check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")

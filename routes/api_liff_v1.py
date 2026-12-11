@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -12,6 +12,7 @@ from helper.logger import JodNidLogger
 from helper.utils import LineUtils, Utilities
 from helper.webhook_helper import confirme_data_from_edit
 from middleware.line_auth import (
+    SESSION_COOKIE,
     ensure_same_user,
     exchange_code_for_tokens,
     get_current_user,
@@ -28,6 +29,7 @@ from model.db import (
     merge_edit_discounts,
     select_billable_items,
 )
+from model.db.users import WEB_SESSION_DAYS
 from model.models import get_session
 
 
@@ -73,6 +75,19 @@ class CategoryCreateRequest(BaseModel):
 # Use DBManager classes directly and pass `db: Session` from route dependencies
 
 
+def set_session_cookie(response: Response, token: str) -> None:
+    # SameSite=Lax กัน CSRF จากเว็บอื่น; ต้องให้หน้าเว็บกับ API อยู่ site เดียวกัน ไม่งั้นเบราว์เซอร์ไม่ส่ง cookie
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=WEB_SESSION_DAYS * 24 * 3600,
+        httponly=True,
+        secure=not settings.TEST_MODE,
+        samesite="lax",
+        path="/",
+    )
+
+
 def _temp_not_found() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
@@ -91,7 +106,9 @@ class LiffApi:
         logger = self.logger
 
         @router.post("/user")
-        async def update_user_profile(req: LineLoginRequest, db: Session = Depends(get_session)):
+        async def update_user_profile(
+            req: LineLoginRequest, response: Response, db: Session = Depends(get_session)
+        ):
             is_test_mode = settings.TEST_MODE
             if req.code is not None:
                 token = await exchange_code_for_tokens(req.code, is_test_mode)
@@ -116,6 +133,13 @@ class LiffApi:
                 },
             )
 
+            # login ผ่านเว็บ (code จาก LINE Login) → ออก session cookie 30 วัน ให้ PWA ไม่ต้อง login ทุกครั้ง
+            # LIFF ส่ง id_token มาเอง ไม่ต้องมี cookie
+            if req.code is not None:
+                set_session_cookie(
+                    response, DBManagerUsers.create_web_session(db, user_payload.get("sub"))
+                )
+
             return {
                 "success": True,
                 "id_token": id_token,  # ส่ง id_token กลับไปให้ React เก็บไว้
@@ -125,6 +149,30 @@ class LiffApi:
                     "picture": user_payload.get("picture"),
                 },
             }
+
+        @router.get("/user/me")
+        def get_me(user: dict = Depends(get_current_user), db: Session = Depends(get_session)):
+            user_id = ensure_same_user(user)
+            profile = DBManagerUsers.get_user(db, user_id)
+            if not profile:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="ไม่พบผู้ใช้")
+            return {
+                "user_info": {
+                    "user_id": user_id,
+                    "name": profile.display_name,
+                    "picture": profile.picture_url,
+                },
+                "is_onboarded": bool(profile.is_onboarded),
+            }
+
+        # ไม่ต้องผ่าน get_current_user — session หมดอายุแล้วก็ยังต้องลบ cookie ได้
+        @router.post("/user/logout")
+        def logout_web(request: Request, response: Response, db: Session = Depends(get_session)):
+            token = request.cookies.get(SESSION_COOKIE)
+            if token:
+                DBManagerUsers.delete_web_session(db, token)
+            response.delete_cookie(SESSION_COOKIE, path="/")
+            return {"success": True}
 
         @router.post("/user/onboarded")
         async def set_user_onboarded(

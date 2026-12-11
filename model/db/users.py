@@ -1,10 +1,20 @@
 """จัดการข้อมูลผู้ใช้และสถานะ onboarding"""
 
+import hashlib
+import secrets
+from datetime import datetime, timedelta
 from typing import Any, Dict
 
 from sqlmodel import Session, col, desc, func, or_, select
 
-from model.models import Users
+from model.models import Users, WebSession
+
+
+WEB_SESSION_DAYS = 30
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class DBManagerUsers:
@@ -53,6 +63,10 @@ class DBManagerUsers:
         session.commit()
         session.refresh(user)
         return {"success": True, "data": user.dict()}
+
+    @staticmethod
+    def get_user(session: Session, line_user_id: str) -> Users | None:
+        return session.get(Users, line_user_id)
 
     @staticmethod
     def get_or_create_user(session: Session, line_user_id: str, profile: Dict = None) -> Users:
@@ -152,3 +166,35 @@ class DBManagerUsers:
                 "message": "Failed to get onboarding status",
                 "is_onboarded": False,
             }
+
+    # --- session ของเว็บ: token สุ่มอยู่ใน cookie, DB เก็บแค่ sha256 → DB หลุดก็เอาไป login ไม่ได้ ---
+    @staticmethod
+    def create_web_session(session: Session, line_user_id: str) -> str:
+        token = secrets.token_urlsafe(32)
+        session.add(
+            WebSession(
+                token_hash=_hash_token(token),
+                user_id=line_user_id,
+                expires_at=datetime.utcnow() + timedelta(days=WEB_SESSION_DAYS),
+            )
+        )
+        session.commit()
+        return token
+
+    @staticmethod
+    def get_web_session_user(session: Session, token: str) -> str | None:
+        row = session.get(WebSession, _hash_token(token))
+        if not row:
+            return None
+        if row.expires_at < datetime.utcnow():
+            session.delete(row)
+            session.commit()
+            return None
+        return row.user_id
+
+    @staticmethod
+    def delete_web_session(session: Session, token: str) -> None:
+        row = session.get(WebSession, _hash_token(token))
+        if row:
+            session.delete(row)
+            session.commit()

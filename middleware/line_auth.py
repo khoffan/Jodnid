@@ -1,10 +1,16 @@
 import httpx
-from fastapi import HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from core.config_settings import settings
+from sqlmodel import Session
 
-security = HTTPBearer()
+from core.config_settings import settings
+from model.db import DBManagerUsers
+from model.models import get_session
+
+# เว็บไม่มี Bearer (ใช้ cookie) → ห้ามให้ HTTPBearer ตอบ 403 เอง
+security = HTTPBearer(auto_error=False)
+SESSION_COOKIE = "jodnid_session"
 
 
 # ฟังก์ชันสำหรับแลก Code เป็น Token
@@ -76,26 +82,32 @@ def ensure_same_user(user: dict, claimed_user_id: str | None = None) -> str:
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Security(security),
-    # สามารถเพิ่ม Query parameter เพื่อรับ is_test_mode หรือตรวจสอบผ่าน Environment ได้
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Security(security),
+    db: Session = Depends(get_session),
 ) -> dict:
+    """ตรวจตัวตน 2 ทาง: LINE ID token ใน Bearer (LIFF) หรือ cookie session ของเว็บ
+
+    Bearer มาก่อน ถ้าไม่มีหรือหมดอายุ (~1 ชม.) ค่อยดู cookie — เว็บที่ยังเก็บ id_token เดิมจะไม่หลุด
     """
-    Dependency สำหรับตรวจสอบ Token ผ่าน Bearer
-    """
-    token = credentials.credentials
-
-    # ⚠️ หมายเหตุ: สามารถเพิ่มเงื่อนไขแยก Test Mode หรือ Production ได้ตรงนี้
-    channel_id = settings.LINE_CHANNEL_ID_TEST if settings.TEST_MODE else settings.LINE_CHANNEL_ID
-
-    try:
-        user_info = await verify_id_token_with_line(token, channel_id)
-        # user_info จะมีข้อมูลเช่น sub (User ID), name, picture ฯลฯ
-        return user_info
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Could not validate credentials: {str(e)}",
+    if credentials:
+        channel_id = (
+            settings.LINE_CHANNEL_ID_TEST if settings.TEST_MODE else settings.LINE_CHANNEL_ID
         )
+        try:
+            # user_info จะมีข้อมูลเช่น sub (User ID), name, picture ฯลฯ
+            return await verify_id_token_with_line(credentials.credentials, channel_id)
+        except HTTPException:
+            if not request.cookies.get(SESSION_COOKIE):
+                raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Could not validate credentials: {str(e)}",
+            )
+
+    token = request.cookies.get(SESSION_COOKIE)
+    user_id = DBManagerUsers.get_web_session_user(db, token) if token else None
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    return {"sub": user_id}

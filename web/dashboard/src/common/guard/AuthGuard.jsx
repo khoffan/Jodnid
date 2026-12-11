@@ -26,7 +26,7 @@ export default function AuthGuard() {
   if (loading) return <LoadingCheckUser text="กำลังยืนยันตัวตน" />;
 
   // เปิดแอปตอนเน็ตหลุด: ยังไม่รู้ว่า session ดีไหม อย่าเด้งไป login
-  if (offline) {
+  if (offline && !isAuth) {
     return (
       <main className="min-h-dvh flex flex-col items-center justify-center gap-4 p-6 text-center">
         <WifiOff size={40} aria-hidden="true" className="text-gray-400" />

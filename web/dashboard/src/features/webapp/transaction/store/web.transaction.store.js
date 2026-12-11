@@ -3,6 +3,20 @@ import api from "../../../../common/lib/api";
 
 export const WEB_PAGE_SIZE = 20;
 
+// คิวรายการที่จดตอนออฟไลน์ (ข้อมูลรายการเท่านั้น ไม่มี token) — ล้างตอน logout
+const QUEUE_KEY = "jodnid_offline_queue";
+const readQueue = () => {
+  try {
+    return JSON.parse(localStorage.getItem(QUEUE_KEY)) || [];
+  } catch {
+    return [];
+  }
+};
+const writeQueue = (queue) =>
+  queue.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(queue)) : localStorage.removeItem(QUEUE_KEY);
+export const clearOfflineQueue = () => localStorage.removeItem(QUEUE_KEY);
+let flushing = false;
+
 // เลขลำดับ request ล่าสุด — ผลของ request เก่าที่กลับมาทีหลังต้องไม่ทับผลของตัวกรองปัจจุบัน
 let latestFetch = 0;
 
@@ -21,9 +35,11 @@ const initialState = {
 
 export const useWebTransaction = create((set) => ({
   ...initialState,
+  pendingCount: readQueue().length,
 
   // ประวัติรายการของเดือนที่เลือก (backend คืนยอดรับ/จ่ายของทั้งเดือน ไม่ใช่แค่หน้าที่แสดง)
-  fetchTransactions: async ({ month, year, categoryId, offset = 0 }) => {
+  // search: { q, min, max, allTime } — ค้นหาข้ามเดือนได้เมื่อ allTime
+  fetchTransactions: async ({ month, year, categoryId, offset = 0, search = {} }) => {
     const fetchId = ++latestFetch;
     set({ loading: true, error: null });
     try {
@@ -34,6 +50,10 @@ export const useWebTransaction = create((set) => ({
           category_id: categoryId || undefined,
           limit: WEB_PAGE_SIZE,
           offset,
+          q: search.q || undefined,
+          min_amount: search.min || undefined,
+          max_amount: search.max || undefined,
+          all_time: search.allTime || undefined,
         },
       });
       if (fetchId !== latestFetch) return;
@@ -55,6 +75,14 @@ export const useWebTransaction = create((set) => ({
         overBudget: res.data.over_budget || [],
       };
     } catch (error) {
+      // ไม่มี response = เน็ตหลุด → เก็บไว้ส่งทีหลัง (ไม่มีรูปแนบ เพราะสแกนต้องใช้เน็ตอยู่แล้ว)
+      // shortcut: ถ้า server ได้รับแล้วแต่ response หาย จะถูกส่งซ้ำ — ถ้าเจอจริงให้เพิ่ม client id กันซ้ำฝั่ง backend
+      if (!error.response && !transaction.attachment_id) {
+        const queue = [...readQueue(), transaction];
+        writeQueue(queue);
+        set({ pendingCount: queue.length });
+        return { success: true, queued: true, overBudget: [] };
+      }
       console.error("Error creating transaction:", error);
       return { success: false, error: errorDetail(error, "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง") };
     }
@@ -136,5 +164,31 @@ export const useWebTransaction = create((set) => ({
   },
 
   // ล้างข้อมูลเมื่อ logout ไม่ให้ค้างในหน่วยความจำให้คนถัดไปเห็น
-  reset: () => set(initialState),
+  // ส่งคิวออฟไลน์ (เรียกตอนเปิดแอปและเมื่อเน็ตกลับมา) คืนจำนวนที่ส่งสำเร็จ
+  flushOfflineQueue: async () => {
+    if (flushing) return 0;
+    flushing = true;
+    let sent = 0;
+    const rest = [];
+    try {
+      for (const tx of readQueue()) {
+        try {
+          await api.post("/api/web/transaction/add", tx, { skipAuthRedirect: true });
+          sent += 1;
+        } catch (error) {
+          // ยังออฟไลน์ / session หลุด → เก็บไว้ก่อน; server ปฏิเสธข้อมูล (4xx อื่น) → ทิ้ง ส่งซ้ำก็ไม่ผ่าน
+          if (!error.response || error.response.status === 401 || error.response.status >= 500) {
+            rest.push(tx);
+          }
+        }
+      }
+      writeQueue(rest);
+      set({ pendingCount: rest.length });
+    } finally {
+      flushing = false;
+    }
+    return sent;
+  },
+
+  reset: () => set({ ...initialState, pendingCount: 0 }),
 }));

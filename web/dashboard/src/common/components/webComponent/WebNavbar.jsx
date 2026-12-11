@@ -8,7 +8,9 @@ import {
   LogOut,
   Menu,
   Plus,
+  Repeat,
   SlidersHorizontal,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { PushToggle } from "../../../features/webapp/push/components/PushToggle";
@@ -19,6 +21,8 @@ const ITEMS = [
   { path: "/overview", label: "ภาพรวมงบ", icon: <Home size={18} aria-hidden="true" /> },
   { path: "/summary/daily", label: "สรุปวันนี้", icon: <CalendarDays size={18} aria-hidden="true" /> },
   { path: "/summary/monthly", label: "สรุปเดือนนี้", icon: <BarChart3 size={18} aria-hidden="true" /> },
+  { path: "/trends", label: "เทียบรายเดือน", icon: <TrendingUp size={18} aria-hidden="true" /> },
+  { path: "/recurring", label: "รายการประจำ", icon: <Repeat size={18} aria-hidden="true" /> },
   { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" /> },
 ];
 

@@ -25,6 +25,7 @@ from model.db import (
     DBManagerDashboard,
     DBManagerForecast,
     DBManagerPush,
+    DBManagerRecurring,
     DBManagerTransactions,
     DBManagerUsers,
     build_temp_edit_view,
@@ -52,6 +53,14 @@ class WebUndoRequest(BaseModel):
 
 
 MAX_SCAN_BYTES = 10 * 1024 * 1024
+
+
+class RecurringRequest(BaseModel):
+    item_name: str = Field(min_length=1, max_length=100)
+    amount: float = Field(gt=0, le=10_000_000)
+    category: str = Field(min_length=1, max_length=100)
+    type: str = Field(default="expense", pattern="^(expense|income)$")
+    day_of_month: int = Field(ge=1, le=28)
 
 
 class PushKeys(BaseModel):
@@ -346,6 +355,39 @@ class LiffApi:
                 raise HTTPException(status_code=404, detail="ไม่พบเครื่องที่เปิดแจ้งเตือนไว้")
             return {"success": True, "sent": sent}
 
+        @router.get("/web/stats/monthly")
+        def get_monthly_trend(
+            months: int = Query(default=6, ge=2, le=12),
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            return DBManagerDashboard.get_monthly_trend(db, ensure_same_user(user), months)
+
+        # --- รายการประจำ ---
+        @router.get("/web/recurring")
+        def list_recurring(user: dict = Depends(get_current_user), db: Session = Depends(get_session)):
+            rows = DBManagerRecurring.list_recurring(db, ensure_same_user(user))
+            return {"items": [r.model_dump(exclude={"user_id"}) for r in rows]}
+
+        @router.post("/web/recurring", status_code=status.HTTP_201_CREATED)
+        def create_recurring(
+            req: RecurringRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            row = DBManagerRecurring.create_recurring(db, ensure_same_user(user), req.model_dump())
+            return {"item": row.model_dump(exclude={"user_id"})}
+
+        @router.delete("/web/recurring/{recurring_id}")
+        def delete_recurring(
+            recurring_id: str,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            if not DBManagerRecurring.delete_recurring(db, ensure_same_user(user), recurring_id):
+                raise HTTPException(status_code=404, detail="ไม่พบรายการประจำนี้")
+            return {"success": True}
+
         @router.get("/forecast")
         def get_forecast(
             user: dict = Depends(get_current_user),
@@ -404,6 +446,10 @@ class LiffApi:
             category_id: int | None = None,
             limit: int = 50,
             offset: int = 0,
+            q: str | None = Query(default=None, max_length=100),
+            min_amount: float | None = Query(default=None, ge=0),
+            max_amount: float | None = Query(default=None, ge=0),
+            all_time: bool = False,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
@@ -417,6 +463,10 @@ class LiffApi:
                 category_id=category_id,
                 limit=max(1, min(limit, 200)),
                 offset=max(0, offset),
+                q=(q or "").strip() or None,
+                min_amount=min_amount,
+                max_amount=max_amount,
+                all_time=all_time,
             )
             return {"success": True, "data": data}
 

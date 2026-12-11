@@ -45,6 +45,19 @@ class PushSubscription(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+# --- รายการประจำ (ค่าเช่า ค่ามือถือ) cron จดให้เดือนละครั้งในวันที่กำหนด ---
+class RecurringTransaction(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    item_name: str
+    amount: float
+    category: str  # ชื่อหมวด — ส่งเข้า save_transaction เหมือนหน้าจดรายการ
+    transaction_type: str = Field(default="expense")
+    day_of_month: int  # 1–28 ทุกเดือนมีวันนี้
+    last_run: Optional[str] = None  # "YYYY-MM" เดือนล่าสุดที่จดแล้ว กันจดซ้ำ
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 # --- 2. ตาราง Attachments (เก็บข้อมูลไฟล์แยกต่างหาก) ---
 class Attachments(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

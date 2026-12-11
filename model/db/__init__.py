@@ -19,6 +19,7 @@ from model.db.dashboard import DBManagerDashboard
 from model.db.forecast import DBManagerForecast
 from model.db.monitoring import DBManagerMonitoring
 from model.db.push import DBManagerPush
+from model.db.recurring import DBManagerRecurring
 from model.db.transactions import DBManagerTransactions
 from model.db.users import DBManagerUsers
 
@@ -32,6 +33,7 @@ __all__ = [
     "DBManagerForecast",
     "DBManagerMonitoring",
     "DBManagerPush",
+    "DBManagerRecurring",
     "DBManagerTransactions",
     "DBManagerUsers",
     "merge_edit_discounts",

@@ -11,7 +11,7 @@ from helper.notify import notify_user
 
 # function
 from helper.utils import LineUtils, Utilities
-from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast
+from model.db import DBManagerBudget, DBManagerDashboard, DBManagerForecast, DBManagerRecurring
 from model.models import get_session
 
 header_scheme = APIKeyHeader(name="X-Cron-Token", auto_error=False)
@@ -48,6 +48,21 @@ class CronAPis:
             result = DBManagerBudget.sync_all_budgets(db, now.month, now.year)
             logger.info(module="cron_sync_budgets", message=f"sync budgets: {result}")
             return {"success": True, "data": result}
+
+        # จดรายการประจำที่ถึงวันแล้ว (ตั้งให้รันวันละครั้ง ช่วงเช้า) — รันซ้ำในวันเดียวกันไม่จดเบิ้ล
+        @router.post("/recurring")
+        def run_recurring(db: Session = Depends(get_session)):
+            done = DBManagerRecurring.run_due(db)
+            for row in done:
+                notify_user(
+                    db,
+                    row.user_id,
+                    title="📌 จดรายการประจำให้แล้ว",
+                    body=f"{row.item_name} {row.amount:,.0f} บาท",
+                    url="/",
+                )
+            logger.info(module="cron_recurring", message=f"recurring: saved {len(done)} items")
+            return {"success": True, "data": {"saved": len(done)}}
 
         # เตือนหมวดที่คาดว่าจะเกินงบก่อนสิ้นเดือน
         # แนะนำตั้งสัปดาห์ละครั้ง + ช่วงวันที่ 20 — รันทุกวันจะเตือนซ้ำทุกวัน

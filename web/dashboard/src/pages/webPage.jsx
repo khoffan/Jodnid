@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import LoginPage from "../features/webapp/auth/pages/LoginPage";
 import AuthGuard from "../common/guard/AuthGuard";
@@ -10,16 +11,31 @@ import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
 import { clearSharedImage } from "../common/lib/pwa";
 import { usePushStore } from "../features/webapp/push/store/push.store";
+import { RecurringPage } from "../features/webapp/recurring/pages/RecurringPage";
+import { TrendsPage } from "../features/webapp/trends/pages/TrendsPage";
 import { useWebAuthStore } from "../features/webapp/auth/store/web_auth.store";
-import { useWebTransaction } from "../features/webapp/transaction/store/web.transaction.store";
+import {
+  clearOfflineQueue,
+  useWebTransaction,
+} from "../features/webapp/transaction/store/web.transaction.store";
 
 export default function WebPage() {
   const { userId, logout, isAuth } = useWebAuthStore();
   const navigate = useNavigate();
 
+  // ส่งรายการที่จดตอนออฟไลน์: ตอนเข้าแอป และทุกครั้งที่เน็ตกลับมา
+  useEffect(() => {
+    if (!isAuth) return;
+    const flush = () => useWebTransaction.getState().flushOfflineQueue();
+    flush();
+    window.addEventListener("online", flush);
+    return () => window.removeEventListener("online", flush);
+  }, [isAuth]);
+
   // ล้างข้อมูลรายการในหน่วยความจำด้วย ไม่ให้ค้างให้คนที่ใช้เครื่องต่อเห็น
   const handleLogout = async () => {
     useWebTransaction.getState().reset();
+    clearOfflineQueue();
     await clearSharedImage();
     await usePushStore.getState().disable().catch(() => {});
     await logout();
@@ -50,6 +66,8 @@ export default function WebPage() {
           }
         />
         <Route path="/setup" element={<WebOnboarding userId={userId} />} />
+        <Route path="/recurring" element={<RecurringPage />} />
+        <Route path="/trends" element={<TrendsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -8,6 +8,8 @@ const AUTH_RECOVER_KEY = "auth_recover_at";
 const OAUTH_STATE_KEY = "line_oauth_state";
 const LIFF_SESSION_KEY = "liff_session";
 const AUTH_RECOVER_COOLDOWN_MS = 60_000;
+// โปรไฟล์ล่าสุด (user_id/ชื่อ/รูป ไม่มี token) ให้เปิดแอปตอนออฟไลน์แล้วจดเข้าคิวได้ — ล้างตอน logout
+const LAST_USER_KEY = "jodnid_last_user";
 let isRecovering = false;
 
 const extractUserId = (user) => {
@@ -63,6 +65,7 @@ export const useWebAuthStore = create((set, get) => ({
         const res = await api.get("/api/user/me", { skipAuthRedirect: true });
         const user = res.data.user_info;
         sessionStorage.setItem("user_info", JSON.stringify(user));
+        localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
         set({
           isWebApp: true,
           user,
@@ -72,7 +75,20 @@ export const useWebAuthStore = create((set, get) => ({
           loading: false,
         });
       } catch (error) {
-        // ไม่มี response = เน็ตหลุด → อย่าพาไปหน้า login (session อาจยังดีอยู่) ให้ AuthGuard แสดงหน้าออฟไลน์
+        // ไม่มี response = เน็ตหลุด → อย่าพาไปหน้า login (session อาจยังดีอยู่)
+        // เคย login บนเครื่องนี้ → เข้าแอปแบบออฟไลน์ (จดเข้าคิวได้) ไม่งั้น AuthGuard แสดงหน้าออฟไลน์
+        const lastUser = !error.response && JSON.parse(localStorage.getItem(LAST_USER_KEY) || "null");
+        if (lastUser) {
+          set({
+            isWebApp: true,
+            user: lastUser,
+            userId: extractUserId(lastUser),
+            isAuth: true,
+            offline: true,
+            loading: false,
+          });
+          return;
+        }
         set({
           isWebApp: true,
           isAuth: false,
@@ -258,6 +274,7 @@ export const useWebAuthStore = create((set, get) => ({
     if (!liff.isInClient()) {
       // ลบ session ฝั่ง server + cookie — เน็ตหลุดก็ยัง logout ฝั่งหน้าเว็บต่อได้
       await api.post("/api/user/logout", null, { skipAuthRedirect: true }).catch(() => {});
+      localStorage.removeItem(LAST_USER_KEY);
       sessionStorage.removeItem("id_token");
       sessionStorage.removeItem("user_info");
       set({

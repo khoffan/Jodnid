@@ -1562,7 +1562,18 @@ def _():
             s, "U_A", now.month, now.year, limit=2, offset=0
         )
         assert len(paged["items"]) == 2 and paged["total"] == 4, paged
-    return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวดและแบ่งหน้าได้"
+
+        def ids_of(**kw):
+            page = DBManagerTransactions.get_user_transactions(s, "U_A", now.month, now.year, **kw)
+            return {i["id"] for i in page["items"]}
+
+        assert ids_of(q="อาหาร") == {"food", "salary"}, "ค้นตามชื่อหมวด"
+        assert ids_of(q="อาหาร", all_time=True) == {"food", "salary", "old"}, "ค้นทุกเดือน"
+        assert ids_of(q="trav") == {"travel"}, "ค้นตามชื่อรายการ"
+        assert ids_of(q="%") == set(), "% ต้องเป็นตัวอักษร ไม่ใช่ wildcard"
+        assert ids_of(min_amount=50, max_amount=500) == {"food"}, "ช่วงยอด"
+        assert "b_tx" not in ids_of(all_time=True), "เห็นของคนอื่น"
+    return "เดือนนี้ 4 รายการ, รายรับ 1000 / รายจ่าย 145, กรองหมวด/แบ่งหน้า/ค้นหาได้"
 
 
 @check("session เว็บ: cookie ถูกต้องได้ sub ของเจ้าของ, หมดอายุ/ลบแล้ว/ปลอม ได้ 401, DB ไม่เก็บ token จริง")
@@ -1693,6 +1704,57 @@ def _():
     assert len(replies) == 1 and "/add?webapp=true" in replies[0], replies
     assert not tasks.tasks, "ยังส่งเข้า background ไปจด"
     return "ตอบลิงก์ 1 ข้อความ, ไม่จด"
+
+
+@check("รายการประจำ: จดเมื่อถึงวัน เดือนละครั้ง ไม่จดย้อนตอนสร้าง และลบของคนอื่นไม่ได้")
+def _():
+    from datetime import datetime
+
+    from sqlmodel import select
+
+    from model.db import DBManagerRecurring
+    from model.models import Transactions
+
+    with _sqlite_session() as s:
+        _seed_web_world(s)
+        mar10 = datetime(2026, 3, 10, 9)
+        late = DBManagerRecurring.create_recurring(
+            s, "U_A", {"item_name": "ค่าเน็ต", "amount": 599, "category": "อาหาร", "day_of_month": 5}, mar10
+        )
+        rent = DBManagerRecurring.create_recurring(
+            s, "U_A", {"item_name": "ค่าเช่า", "amount": 5000, "category": "อาหาร", "day_of_month": 15}, mar10
+        )
+        assert late.last_run == "2026-03", "วันเลยมาแล้วต้องเริ่มเดือนหน้า"
+
+        def saved():
+            return s.exec(select(Transactions).where(Transactions.source_type == "recurring")).all()
+
+        assert DBManagerRecurring.run_due(s, mar10) == [] and not saved()
+        assert [r.id for r in DBManagerRecurring.run_due(s, datetime(2026, 3, 15, 8))] == [rent.id]
+        assert DBManagerRecurring.run_due(s, datetime(2026, 3, 20, 8)) == [], "จดเบิ้ลในเดือนเดียวกัน"
+        assert len(saved()) == 1 and saved()[0].transaction_date.day == 15, saved()
+        assert len(DBManagerRecurring.run_due(s, datetime(2026, 4, 16, 8))) == 2, "เดือนถัดไปต้องจดทั้งคู่"
+        assert len(saved()) == 3
+        assert not DBManagerRecurring.delete_recurring(s, "U_B", rent.id), "ลบของคนอื่นได้"
+        assert DBManagerRecurring.delete_recurring(s, "U_A", rent.id)
+    return "มี.ค. จด 1 (ค่าเน็ตเริ่มเม.ย.), รันซ้ำไม่เบิ้ล, เม.ย. จด 2"
+
+
+@check("กราฟเทียบเดือน: เรียงเก่า→ใหม่, แยกรับ/จ่าย, รวมหมวดตามแม่, ไม่ปนของคนอื่น")
+def _():
+    from model.db import DBManagerDashboard
+
+    with _sqlite_session() as s:
+        now, food_id, travel_id = _seed_web_world(s)
+        t = DBManagerDashboard.get_monthly_trend(s, "U_A", 3, now)
+        assert len(t["months"]) == 3 and (t["months"][-1]["year"], t["months"][-1]["month"]) == (
+            now.year, now.month), t["months"]
+        cur, prev = t["months"][-1], t["months"][-2]
+        assert cur["expense"] == 145 and cur["income"] == 1000, cur
+        assert cur["by_category"] == {str(food_id): 100, str(travel_id): 40, "none": 5}, cur
+        assert prev["expense"] == 70, "เดือนก่อนต้องมี old 70 (U_B 999 ห้ามปน)"
+        assert {c["name"] for c in t["categories"]} == {"อาหาร", "เดินทาง"}
+    return "3 เดือน, เดือนนี้ จ่าย 145 / รับ 1000, เดือนก่อน 70"
 
 
 @check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")

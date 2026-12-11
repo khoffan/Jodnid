@@ -42,7 +42,8 @@ const toPayload = (item) => ({
 
 export default function AddTransactionPage() {
   const navigate = useNavigate();
-  const { createTransaction, parseQuickText, scanReceipt, undoTransaction } = useWebTransaction();
+  const { createTransaction, parseQuickText, scanReceipt, undoTransaction, pendingCount } =
+    useWebTransaction();
   const amountRef = useRef(null);
   const toastTimer = useRef(null);
   const [categories, setCategories] = useState([]);
@@ -140,6 +141,11 @@ export default function AddTransactionPage() {
       return false;
     }
     clearTimeout(toastTimer.current);
+    if (result.queued) {
+      setToast({ text: `📡 ออฟไลน์อยู่ เก็บ ${label} ไว้แล้ว จะส่งให้เองเมื่อต่อเน็ต` });
+      toastTimer.current = setTimeout(() => setToast(null), 6000);
+      return true;
+    }
     const over = result.overBudget.length > 0 ? ` · ⚠️ งบเกินแล้ว! ${result.overBudget.join(", ")}` : "";
     setToast({ text: `✅ บันทึก ${label} แล้ว${over}`, undoToken: result.undoToken });
     toastTimer.current = setTimeout(() => setToast(null), 6000);
@@ -269,6 +275,11 @@ export default function AddTransactionPage() {
           />
         )}
         {!scan && pageError && <p role="alert" className="text-sm text-red-600 mb-4">⚠️ {pageError}</p>}
+        {pendingCount > 0 && (
+          <p role="status" className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mb-4">
+            📡 รอส่ง {pendingCount} ชุด — จะส่งให้เองเมื่อต่อเน็ต
+          </p>
+        )}
 
         {/* พิมพ์เร็ว: แบบเดียวกับแชท LINE หลายบรรทัดได้ */}
         <form onSubmit={handleQuickSubmit} className="bg-canvas-night text-white rounded-card p-4 mb-4">

@@ -739,11 +739,11 @@ def _():
     return f"ป้องกันครบ {len(routes)} route"
 
 
-# route ของ LIFF ที่ตั้งใจให้เรียกได้โดยไม่มี token: login (แลก token เอง)
+# route ของผู้ใช้ที่ตั้งใจให้เรียกได้โดยไม่มี session: login (แลก code เอง), logout (ลบ cookie)
 _LIFF_PUBLIC_ROUTES = {"POST /api/user", "POST /api/user/logout"}
 
 
-@check("ทุก route ของ LIFF ต้องผ่าน get_current_user (ยกเว้น login)")
+@check("ทุก route ของผู้ใช้ต้องผ่าน get_current_user (ยกเว้น login/logout)")
 def _():
     from middleware.line_auth import get_current_user
     from routes.api_liff_v1 import LiffApi
@@ -1317,22 +1317,6 @@ def _():
     return "แยก key, ใหม่ ฿102 / เก่า ฿113, ทิ้งค่าขยะ"
 
 
-@check("ปุ่มสรุปรายวันใน Flex ลิงก์ไป route ที่มีอยู่จริงใน LIFF")
-def _():
-    import re
-
-    source = (Path(__file__).resolve().parent.parent / "helper" / "utils.py").read_text("utf-8")
-    liff_page = (Path(__file__).resolve().parent.parent / "web" / "dashboard" / "src" / "pages"
-                 / "LiffPage.jsx").read_text("utf-8")
-    paths = set(re.findall(r"path=(/[\w\-/{}]+)", source))
-    routes = re.findall(r'path="(/[^"]*)"', liff_page)
-    patterns = [re.compile("^" + re.sub(r":\w+", r"[^/]+", r) + "$") for r in routes if r != "*"]
-    missing = [p for p in paths if "{" not in p and not any(pt.match(p) for pt in patterns)]
-    assert not missing, f"path ใน Flex ที่ไม่มี route: {missing}"
-    return f"ตรวจ {len(paths)} path กับ {len(patterns)} route"
-
-
-
 # ---------------------------------------------------------------------------
 # admin console: audit log ต้องสะท้อนผลจริง, config ต้องตรวจชนิดค่า
 # ---------------------------------------------------------------------------
@@ -1593,7 +1577,7 @@ def _():
         headers = [(b"cookie", f"{SESSION_COOKIE}={token}".encode())] if token else []
         req = Request({"type": "http", "headers": headers})
         try:
-            return asyncio.run(get_current_user(req, None, session))["sub"]
+            return get_current_user(req, session)["sub"]
         except HTTPException as e:
             return e.status_code
 
@@ -1893,7 +1877,7 @@ def _():
     return "เวลาเดิมคงอยู่, '=1+1 ใน CSV, export กรองหมวดได้"
 
 
-@check("หน้า Onboarding ของ LIFF/web ไม่เรียก API เอง — logic บันทึกงบอยู่ใน useOnboarding ที่เดียว")
+@check("หน้า Onboarding มือถือ/จอคอม ไม่เรียก API เอง — logic บันทึกงบอยู่ใน useOnboarding ที่เดียว")
 def _():
     import re
 
@@ -1904,7 +1888,7 @@ def _():
 
     forbidden = re.compile(r"\bapi\.|saveBudget|setOnboardStatus|/api/|common/lib/api")
     screens = sorted(src.glob("pages/*Onboarding*.jsx"))
-    assert {p.name for p in screens} >= {"LiffOnboarding.jsx", "WebOnboarding.jsx"}, screens
+    assert {p.name for p in screens} >= {"MobileOnboarding.jsx", "WebOnboarding.jsx"}, screens
     offenders = [p.name for p in screens if forbidden.search(p.read_text("utf-8"))]
     assert not offenders, f"หน้าจอที่เรียก API เอง: {offenders}"
     return f"ตรวจ {len(screens)} หน้าจอ"

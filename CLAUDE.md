@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Path | หน้าที่ | Stack |
 |---|---|---|
 | root | Backend API + LINE webhook | FastAPI, SQLModel, Alembic |
-| [web/dashboard/](web/dashboard/) | LIFF mini-app **และ** web app (bundle เดียวกัน) | Vite + React 19, Zustand, `@line/liff` |
+| [web/dashboard/](web/dashboard/) | Web app / PWA ของผู้ใช้ (login ด้วย LINE Login) | Vite + React 19, Zustand |
 | [web/admin-jodnid/](web/admin-jodnid/) | Admin console (config, log, สถิติ, ผู้ใช้, หมวดหมู่) | Vite + React 19, Firebase Auth |
 | [web/jodnid-landing/](web/jodnid-landing/) | Landing page | Next.js 16 App Router, TS |
 
@@ -124,10 +124,10 @@ npm run build && npm run lint
   `logger.error(...)` — `module` ควรบอกจุดเกิดจริง เช่น `"webhook_text_ai"`, `"webhook_postback"`
 - **แก้ SQLModel ใน [model/models.py](model/models.py)** → สร้าง Alembic revision ในคอมมิตเดียวกันเสมอ
 - **งานที่ใช้เวลา** (LLM, OCR, ส่ง push หลายคน) → ผ่าน `BackgroundTasks` หรือ endpoint cron
-- **user_id** → เอาจาก `user["sub"]` ของ `Depends(get_current_user)` — route ของ LIFF ที่ยังรับ `user_id`
+- **user_id** → เอาจาก `user["sub"]` ของ `Depends(get_current_user)` — route ของผู้ใช้ที่ยังรับ `user_id`
   ใน path/body (เพื่อให้ frontend เก่าใช้ได้) ต้องผ่าน `ensure_same_user(user, claimed)`
   ([middleware/line_auth.py](middleware/line_auth.py)) แล้วใช้ค่าที่คืนมาเท่านั้น
-  `verify_pipeline.py` ตรวจว่าทุก route ของ LIFF มี `get_current_user` ยกเว้นที่อยู่ใน `_LIFF_PUBLIC_ROUTES`
+  `verify_pipeline.py` ตรวจว่าทุก route ของผู้ใช้มี `get_current_user` ยกเว้นที่อยู่ใน `_LIFF_PUBLIC_ROUTES`
 - **ทุกครั้งที่สร้างหรือลบแถว `Transactions`** → ต้องปรับ `UserBudget.current_spent` ให้ตรงกัน
   (`current_spent` เป็นยอดสะสมแบบ denormalized; `undo_transaction` ทำย้อนกลับพร้อม clamp ที่ 0;
   `sync_user_budgets()` คือเครื่องมือซ่อมเมื่อค่าเพี้ยน — **ห้ามเรียกจากเส้นทางอ่านข้อมูล** ใช้ผ่านปุ่มในหน้าผู้ใช้
@@ -188,34 +188,29 @@ npm run build && npm run lint
 
 ### สิ่งที่ต้องรู้ก่อนแก้
 
-- `web/dashboard` ship bundle เดียวใช้สองที่: [App.jsx](web/dashboard/src/App.jsx) แยกด้วย `isWebApp` เป็น
-  `WebPage` (LINE OAuth login, transaction list, add) หรือ `LiffPage` (overview, onboarding, summary,
-  edit temp) — `initApp` เลือกสาย web เมื่อ `?webapp=true` หรือเปิดนอกแอป LINE (`!liff.isInClient()`)
-  **ยกเว้น** URL ที่มี `path` / `liff.state` / `liffClientId` ซึ่งเป็นลิงก์ LIFF (เช่นเปิดจาก LINE PC)
-  ต้องไปสาย LIFF เสมอ ไม่งั้น deep link จาก Flex จะหลุดไปหน้า web
-- สาย web กำลังจะมาแทน LINE bot (ดู [docs/web-first-plan.md](docs/web-first-plan.md)) จึงมีครบทั้ง
-  จดข้อความ/รูป, ประวัติ/แก้/ลบ/export, ภาพรวม/สรุป/งบ และติดตั้งเป็น PWA ได้ (`public/sw.js`)
+- `web/dashboard` มีสายเดียว: [App.jsx](web/dashboard/src/App.jsx) → `WebPage` — เลิกใช้ LIFF แล้ว
+  (ขั้น 7 ใน [docs/web-first-plan.md](docs/web-first-plan.md)) เว็บแทน LINE bot ครบทั้ง
+  จดข้อความ/รูป, ประวัติ/แก้/ลบ/export/ค้นหา, ภาพรวม/สรุป/งบ, รายการประจำ, กราฟเทียบเดือน,
+  จดตอนออฟไลน์ และติดตั้งเป็น PWA + Web Push ได้ (`public/sw.js`)
   แก้/ลบรายการต้องผ่าน `update_user_transaction` / `delete_user_transaction` ที่ปรับ `current_spent` ให้
-- หน้า `/setup` แยกหน้าจอตาม host: `LiffOnboarding` (stepper มือถือ) กับ `WebOnboarding` (หน้าเดียวบนจอคอม)
+- หน้า `/setup` แยกหน้าจอตามขนาดจอ: `MobileOnboarding` (stepper) กับ `WebOnboarding` (หน้าเดียวบนจอคอม)
   โดย logic ทั้งหมดอยู่ใน `features/dashboard/hooks/useOnboarding.js` — ไฟล์หน้าจอห้ามเรียก API เอง
   (`verify_pipeline.py` ตรวจ)
-- LIFF deep link ใช้ `?path=/route` ซึ่ง `initApp` อ่านแล้วส่งต่อให้ `navigate()` หลัง login
-- Auth คนละชุดกัน: dashboard ใช้ LINE ID token (`sessionStorage["id_token"]`),
+- Auth คนละชุดกัน: dashboard ใช้ cookie session `jodnid_session` (HttpOnly, 30 วัน) ที่ backend ออกให้หลัง
+  LINE Login — หน้าเว็บไม่ถือ token เอง จึงต้อง deploy หน้าเว็บกับ API ให้อยู่ site เดียวกัน,
   admin ใช้ Firebase ID token ที่ขอจาก `auth.currentUser.getIdToken()` ทุก request (ไม่เก็บเอง — Firebase
   refresh ให้) และนับว่า login แล้วเมื่อ `/api/administrator/sync` ผ่านเท่านั้น (`verifyAdmin` ใน auth.store)
 
 ### ✅ ทำ
 
-- **เรียก API** → ผ่าน axios instance ใน `common/lib/api.js` ของแอปนั้นเสมอ (มี interceptor แนบ bearer
-  token ให้แล้ว)
+- **เรียก API** → ผ่าน axios instance ใน `common/lib/api.js` ของแอปนั้นเสมอ (admin: interceptor แนบ bearer
+  token ให้, dashboard: `withCredentials` ส่ง cookie ให้)
 - **state ที่ข้าม component** → Zustand store ใน `features/<feature>/store/*.store.js`
 - **โครงไฟล์ใหม่** → `features/<feature>/{pages,components,store}/` และของใช้ร่วมไว้ `common/`
   (`components`, `guard`, `lib`, `config`)
 - **สไตล์** → Tailwind utility class ใน `className` เท่านั้น
 - **ข้อความ error / empty state** → ภาษาไทย เช่น `"ไม่สามารถดึงข้อมูลได้"`, `"เกิดข้อผิดพลาดในการเชื่อมต่อ"`
-- **route ใหม่ใน dashboard** → เพิ่มใน [LiffPage.jsx](web/dashboard/src/pages/LiffPage.jsx) หรือ
-  [webPage.jsx](web/dashboard/src/pages/webPage.jsx) ให้ตรงกับ host ที่จะใช้ และให้ตรงกับ `?path=` ที่ backend
-  สร้างไว้ใน Flex
+- **route ใหม่ใน dashboard** → เพิ่มใน [webPage.jsx](web/dashboard/src/pages/webPage.jsx) ใต้ `AuthGuard`
 - **แตะ `web/jodnid-landing`** → อ่าน `node_modules/next/dist/docs/` ก่อนเขียนโค้ด (Next.js 16 มี breaking
   change จาก convention เดิม — ดู [AGENTS.md](web/jodnid-landing/AGENTS.md) ของโฟลเดอร์นั้น)
 - **env ฝั่ง client** → ต้องขึ้นต้น `VITE_` (Vite) หรือ `NEXT_PUBLIC_` (Next) ถึงจะถูกอ่าน
@@ -233,7 +228,7 @@ npm run build && npm run lint
   admin ใช้ Tailwind ล้วน + `lucide-react` (modal/switch เขียนเอง), landing เขียน component เอง
 - ❌ ห้ามแปลง `.jsx` เป็น `.tsx` ใน dashboard/admin (TypeScript ใช้เฉพาะ landing)
 - ❌ ห้ามเพิ่ม state management ตัวอื่น (Redux, Context สำหรับ global state) — ใช้ Zustand
-- ❌ ห้ามเรียก LIFF SDK นอก `web_auth.store.js` — การ init และ login รวมศูนย์อยู่ที่นั่น
+- ❌ ห้ามเอา `@line/liff` กลับมา — login ทำผ่าน LINE Login (OAuth) ใน `web_auth.store.js` ที่เดียว
 - ❌ ห้ามแก้ `web/dashboard/vercel.json` (SPA rewrite ทุก path ไป `index.html`) โดยไม่จำเป็น
 
 ### Style
@@ -253,8 +248,8 @@ npm run build && npm run lint
   `Settings` และ `.env.example`
 - `TEST_MODE` คือสวิตช์ dev/prod ที่เปลี่ยนพฤติกรรมจริง 3 จุด: ใช้ LINE channel token ตัวไหน, ใช้ LIFF id ตัวไหน,
   และรูปใบเสร็จเก็บลง `uploads/` ในเครื่อง หรืออัปขึ้น Cloudinary
-- Auth มี 3 ชุดแยกกัน: LIFF/ผู้ใช้ทั่วไป ([middleware/line_auth.py](middleware/line_auth.py) — LINE ID token,
-  user id อยู่ที่ `sub`), Admin ([middleware/auth.py](middleware/auth.py) — Firebase token + uid ต้องมีในตาราง
+- Auth มี 3 ชุดแยกกัน: ผู้ใช้ทั่วไป ([middleware/line_auth.py](middleware/line_auth.py) — cookie session
+  จากตาราง `websession`, user id อยู่ที่ `sub`), Admin ([middleware/auth.py](middleware/auth.py) — Firebase token + uid ต้องมีในตาราง
   `Administrator`), Cron ([routes/api_cron_v1.py](routes/api_cron_v1.py) — header `X-Cron-Token` เทียบกับ
   `CRON_SECRET_TOKEN` ผูกเป็น router-level dependency)
 

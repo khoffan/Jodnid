@@ -15,15 +15,16 @@ import {
 } from "lucide-react";
 import { PushToggle } from "../../../features/webapp/push/components/PushToggle";
 
+// มือถือโชว์แค่เมนูที่ใช้บ่อย (desktopOnly ซ่อนบนจอเล็ก แต่ยังเข้าผ่าน URL ได้)
 const ITEMS = [
-  { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" /> },
   { path: "/add", label: "เพิ่มรายการ", icon: <Plus size={18} aria-hidden="true" /> },
   { path: "/overview", label: "ภาพรวมงบ", icon: <Home size={18} aria-hidden="true" /> },
   { path: "/summary/daily", label: "สรุปวันนี้", icon: <CalendarDays size={18} aria-hidden="true" /> },
   { path: "/summary/monthly", label: "สรุปเดือนนี้", icon: <BarChart3 size={18} aria-hidden="true" /> },
-  { path: "/trends", label: "เทียบรายเดือน", icon: <TrendingUp size={18} aria-hidden="true" /> },
-  { path: "/recurring", label: "รายการประจำ", icon: <Repeat size={18} aria-hidden="true" /> },
-  { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" /> },
+  { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" />, desktopOnly: true },
+  { path: "/trends", label: "เทียบรายเดือน", icon: <TrendingUp size={18} aria-hidden="true" />, desktopOnly: true },
+  { path: "/recurring", label: "รายการประจำ", icon: <Repeat size={18} aria-hidden="true" />, desktopOnly: true },
+  { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" />, desktopOnly: true },
 ];
 
 // แถบเมนูข้างสีมืด (จอคอม) / แถบบน + เมนูพับ (มือถือ)
@@ -63,14 +64,14 @@ export default function WebNavbar({ navigate, logout }) {
         aria-label="เมนูหลัก"
         className={`${menuOpen ? "flex" : "hidden"} md:flex flex-col gap-1 md:flex-1`}
       >
-        {ITEMS.map(({ path, label, icon }) => {
+        {ITEMS.map(({ path, label, icon, desktopOnly }) => {
           const active = pathname === path;
           return (
             <button
               key={path}
               onClick={() => handleNavigate(path)}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition ${
+              className={`${desktopOnly ? "hidden md:flex" : "flex"} items-center gap-2.5 min-h-11 px-3 rounded-lg text-sm transition ${
                 active ? "bg-white/10 font-semibold text-white" : "text-hairline hover:bg-white/5"
               }`}
             >

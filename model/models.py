@@ -35,6 +35,16 @@ class WebSession(SQLModel, table=True):
     expires_at: datetime
 
 
+# --- ส่งต่อ login เข้า PWA บน iOS: LINE เด้งกลับมาที่ Safari ซึ่งไม่แชร์ cookie กับแอปบนหน้าจอโฮม ---
+# PWA เริ่มคำขอ (ถือ claim token) → Safari login + ยืนยันรหัส (ผูก user_id) → PWA แลก claim token เป็น session
+class LoginHandoff(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    claim_hash: str
+    code: str
+    user_id: Optional[str] = Field(default=None, foreign_key="users.line_user_id")
+    expires_at: datetime
+
+
 # --- Web Push: 1 แถวต่อ 1 เบราว์เซอร์/เครื่อง (endpoint ไม่ซ้ำ) ---
 class PushSubscription(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

@@ -740,7 +740,12 @@ def _():
 
 
 # route ของผู้ใช้ที่ตั้งใจให้เรียกได้โดยไม่มี session: login (แลก code เอง), logout (ลบ cookie)
-_LIFF_PUBLIC_ROUTES = {"POST /api/user", "POST /api/user/logout"}
+_LIFF_PUBLIC_ROUTES = {
+    "POST /api/user",
+    "POST /api/user/logout",
+    "POST /api/user/handoff/start",
+    "POST /api/user/handoff/claim",
+}
 
 
 @check("ทุก route ของผู้ใช้ต้องผ่าน get_current_user (ยกเว้น login/logout)")
@@ -1599,6 +1604,41 @@ def _():
         DBManagerUsers.delete_web_session(session, token)
         assert call(session, token) == 401, "logout แล้วยังใช้ได้"
     return "ผ่าน 5 กรณี"
+
+
+@check("ส่งต่อ login เข้า PWA: ต้องยืนยันรหัสถูก, รับได้ครั้งเดียว, ต้องถือ claim token, หมดอายุแล้วใช้ไม่ได้")
+def _():
+    from datetime import datetime, timedelta
+
+    from sqlmodel import select
+
+    from model.db import DBManagerUsers
+    from model.models import LoginHandoff
+
+    with _sqlite_session() as session:
+        _seed_web_world(session)
+        h = DBManagerUsers.start_login_handoff(session)
+        state, claim = h["state"], h["claim_token"]
+        hashes = [r.claim_hash for r in session.exec(select(LoginHandoff))]
+        assert claim not in hashes, "เก็บ claim token จริงลง DB"
+
+        assert DBManagerUsers.claim_login_handoff(session, state, claim) == ("pending", None)
+        wrong_code = state[:-4] + ("0000" if h["code"] != "0000" else "1111")
+        assert not DBManagerUsers.approve_login_handoff(session, wrong_code, "U_A"), "รหัสผิดยังผ่าน"
+        assert DBManagerUsers.approve_login_handoff(session, state, "U_A")
+        assert not DBManagerUsers.approve_login_handoff(session, state, "U_B"), "ยืนยันซ้ำทับผู้ใช้ได้"
+        assert DBManagerUsers.claim_login_handoff(session, state, "ปลอม") == ("gone", None)
+        assert DBManagerUsers.claim_login_handoff(session, state, claim) == ("ok", "U_A")
+        assert DBManagerUsers.claim_login_handoff(session, state, claim) == ("gone", None), "รับซ้ำได้"
+
+        h2 = DBManagerUsers.start_login_handoff(session)
+        row = session.get(LoginHandoff, h2["state"][2:].partition(".")[0])
+        row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        session.add(row)
+        session.commit()
+        assert not DBManagerUsers.approve_login_handoff(session, h2["state"], "U_A"), "หมดอายุยังยืนยันได้"
+        assert DBManagerUsers.claim_login_handoff(session, h2["state"], h2["claim_token"]) == ("gone", None)
+    return "ผ่าน 9 กรณี"
 
 
 @check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ส่งไม่ถึงตกไป LINE")

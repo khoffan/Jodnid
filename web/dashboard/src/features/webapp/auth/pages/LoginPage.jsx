@@ -1,11 +1,51 @@
+import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { useWebAuthStore } from "../store/web_auth.store";
 import { homePath } from "../../../../common/lib/homePath";
 
 export default function LoginPage() {
-  const { login, error, loading, isAuth } = useWebAuthStore();
+  const { login, error, loading, isAuth, handoffCode, claimHandoff, cancelHandoff } =
+    useWebAuthStore();
+  const [notYet, setNotYet] = useState(false);
+
+  // แอปบนหน้าจอโฮม: กลับมาจาก Safari แล้วรับ session ทันที
+  useEffect(() => {
+    if (!handoffCode) return;
+    const onVisible = () => document.visibilityState === "visible" && claimHandoff();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [handoffCode, claimHandoff]);
 
   if (isAuth) return <Navigate to={homePath()} replace />;
+
+  if (handoffCode) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[80vh] px-4 text-center">
+        <div className="w-full max-w-sm bg-white border border-gray-100 rounded-3xl p-8 shadow-xl">
+          <h2 className="text-lg font-semibold text-gray-700 mb-2">รอยืนยันใน Safari</h2>
+          <p className="text-sm text-gray-500 mb-6">
+            เข้าสู่ระบบ LINE ใน Safari แล้วกดยืนยันรหัสนี้ จากนั้นกลับมาที่แอป
+          </p>
+          <p className="text-5xl font-black tracking-[0.3em] text-primary-ink mb-6" aria-label="รหัสยืนยัน">
+            {handoffCode}
+          </p>
+          <button
+            onClick={async () => setNotYet(!(await claimHandoff()))}
+            className="w-full min-h-11 py-3 bg-primary text-white rounded-2xl font-semibold"
+          >
+            ยืนยันแล้ว เข้าใช้งาน
+          </button>
+          <button onClick={cancelHandoff} className="mt-3 min-h-11 px-4 text-sm font-semibold text-gray-500">
+            ยกเลิก
+          </button>
+          {notYet && !error && (
+            <p className="mt-4 text-sm text-gray-500">ยังไม่ได้ยืนยันใน Safari — ยืนยันรหัสแล้วกลับมากดอีกครั้ง</p>
+          )}
+          {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] px-4">

@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { PushToggle } from "../../../features/webapp/push/components/PushToggle";
 
 const ITEMS = [
   { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" /> },
@@ -74,6 +75,8 @@ export default function WebNavbar({ navigate, logout }) {
             </button>
           );
         })}
+
+        <PushToggle />
 
         <button
           onClick={() => {

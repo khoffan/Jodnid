@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str
     # Firebase
     FIREBASE_ACCOUNT_KEY: str
+    # Web Push (VAPID) — สร้างด้วย `python scripts/gen_vapid_keys.py`; ไม่ตั้ง = ส่งผ่าน LINE อย่างเดียว
+    VAPID_PUBLIC_KEY: Optional[str] = None
+    VAPID_PRIVATE_KEY: Optional[str] = None
+    VAPID_SUBJECT: str = "mailto:admin@jodnid.app"
 
     # ตั้งค่าการโหลดไฟล์ .env
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

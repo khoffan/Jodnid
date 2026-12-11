@@ -12,7 +12,7 @@
 | 1 | จดจากรูปสลิป/ใบเสร็จบนเว็บ | ✅ |
 | 2 | หน้าภาพรวม / งบ / สรุป บนเว็บ | ✅ |
 | 3 | PWA: ติดตั้งเป็นแอป + แชร์รูปเข้าแอป | ✅ (เหลือทดสอบเครื่องจริง + ตั้งโดเมน) |
-| 4 | แจ้งเตือนผ่าน Web Push แทน LINE push | ⬜ |
+| 4 | แจ้งเตือนผ่าน Web Push แทน LINE push | ✅ (เหลือตั้ง VAPID บน server + ทดสอบเครื่องจริง) |
 | 5 | ย้ายผู้ใช้แล้วปิด bot | ⬜ |
 | 6 | ฟีเจอร์ที่เหนือกว่า LINE | ⬜ |
 
@@ -61,17 +61,17 @@
 - ✅ เปิดตอนเน็ตหลุด: หน้า "📡 ไม่มีอินเทอร์เน็ต" + ปุ่มลองใหม่ ไม่เด้งไป login
 - ⬜ ทดสอบบนเครื่องจริง โดยเฉพาะ LINE Login ใน PWA ของ iOS
 
-## ขั้น 4 — Web Push แทน LINE push ⬜
+## ขั้น 4 — Web Push แทน LINE push ✅
 
-- ⬜ ตาราง `PushSubscription` (user_id, endpoint, keys, created_at) + Alembic revision
-- ⬜ VAPID key ใน `Settings` + `.env.example` (ห้ามใส่ private key ใน `VITE_*`)
-- ⬜ `POST/DELETE /api/web/push/subscribe` + ปุ่มเปิด/ปิดแจ้งเตือนในหน้าเว็บ
-- ⬜ ส่ง push ฝั่ง backend (`pywebpush` — **ต้องขออนุมัติเพิ่ม dependency**) ลบ subscription ที่ตอบ 404/410
-- ⬜ cron เดิมส่งผ่านช่องทางกลาง: มี subscription → Web Push, ไม่มี → LINE (ช่วงเปลี่ยนผ่าน)
-  - `/api/cron/remind-to-record`
-  - `/api/cron/summary-monthly`
-  - `/api/cron/budget-forecast`
-- ⬜ ข้อจำกัด: iOS ได้ push เฉพาะเมื่อติดตั้ง PWA แล้ว (iOS 16.4+)
+- ✅ ตาราง `pushsubscription` (Alembic `44a7360dd3c7`) + `DBManagerPush`
+- ✅ VAPID ใน `Settings` + `.env.example`, สร้างด้วย `python scripts/gen_vapid_keys.py`
+  public key ส่งจาก `GET /api/web/push/key` ไม่ต้องมี `VITE_*`
+- ✅ `POST /api/web/push/subscribe|unsubscribe|test` + ปุ่ม "เปิดแจ้งเตือน / ทดลองส่ง" ในเมนู, logout = ยกเลิก push ของเครื่องนั้น
+- ✅ `pywebpush==2.5.0` (อนุมัติแล้ว 2026-12-11) ลบ subscription ที่ตอบ 404/410
+- ✅ cron ทั้ง 3 ตัวส่งผ่าน `helper/notify.py::notify_user`: มี subscription → Web Push, ไม่มี/ส่งไม่ถึง → LINE
+- ✅ SW แสดงแจ้งเตือน + แตะแล้วเปิดหน้าที่เกี่ยวข้อง (`/overview`, `/summary/monthly`)
+- ⬜ **ตั้ง `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` บน server production** (ไม่ตั้ง = ส่ง LINE อย่างเดียว)
+- ⬜ ทดสอบเครื่องจริง — iOS ได้ push เฉพาะเมื่อติดตั้ง PWA แล้ว (iOS 16.4+)
 
 ## ขั้น 5 — ย้ายผู้ใช้แล้วปิด bot ⬜
 

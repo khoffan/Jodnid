@@ -20,3 +20,30 @@ export const takeSharedImage = async () => {
 export const clearSharedImage = async () => {
   if ("caches" in window) await caches.delete(SHARE_CACHE);
 };
+
+// --- Web Push ---
+export const pushSupported = () =>
+  "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+const toKey = (base64) => {
+  const raw = atob((base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+
+export const getPushSubscription = async () => {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+};
+
+// ขอสิทธิ์ + subscribe ในเบราว์เซอร์ คืน subscription (toJSON) ให้ส่งไป backend
+export const subscribePush = async (publicKey) => {
+  if ((await Notification.requestPermission()) !== "granted") return null;
+  const reg = await navigator.serviceWorker.ready;
+  // บาง build ของ Chromium ไม่มี push service แล้ว subscribe ค้างไม่ตอบ → ตัดที่ 20 วิ ไม่ให้ปุ่มค้าง
+  const sub = await Promise.race([
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(publicKey) }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("push subscribe timeout")), 20000)),
+  ]);
+  return sub.toJSON();
+};

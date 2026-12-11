@@ -9,6 +9,7 @@ import { OverviewPage } from "../features/dashboard/pages/OverviewPage";
 import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
 import { clearSharedImage } from "../common/lib/pwa";
+import { usePushStore } from "../features/webapp/push/store/push.store";
 import { useWebAuthStore } from "../features/webapp/auth/store/web_auth.store";
 import { useWebTransaction } from "../features/webapp/transaction/store/web.transaction.store";
 
@@ -20,6 +21,7 @@ export default function WebPage() {
   const handleLogout = async () => {
     useWebTransaction.getState().reset();
     await clearSharedImage();
+    await usePushStore.getState().disable().catch(() => {});
     await logout();
     navigate("/login", { replace: true });
   };

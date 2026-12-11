@@ -1605,6 +1605,73 @@ def _():
     return "ผ่าน 5 กรณี"
 
 
+@check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ส่งไม่ถึงตกไป LINE")
+def _():
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    import http_ece
+    import pywebpush
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    import helper.notify as notify
+    from core.config_settings import settings
+    from model.db import DBManagerPush
+
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
+    point = lambda k: k.public_key().public_bytes(  # noqa: E731
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    vapid, browser = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    auth = b"0123456789abcdef"
+    sub = SimpleNamespace(endpoint="https://push.example/abc", p256dh=b64(point(browser)), auth=b64(auth))
+
+    sent = {}
+
+    def fake_post(url, data=None, headers=None, timeout=None, **_):
+        sent.update(url=url, data=data, headers=headers)
+        return SimpleNamespace(status_code=201, text="", headers={})
+
+    old_post, old_key = pywebpush.requests.post, settings.VAPID_PRIVATE_KEY
+    pywebpush.requests.post = fake_post
+    settings.VAPID_PRIVATE_KEY = b64(vapid.private_numbers().private_value.to_bytes(32, "big"))
+    try:
+        assert notify.send_web_push(sub, {"title": "ทดสอบ", "body": "งบ"}) == 201
+        plain = http_ece.decrypt(sent["data"], private_key=browser, auth_secret=auth, version="aes128gcm")
+        assert json.loads(plain) == {"title": "ทดสอบ", "body": "งบ"}, plain
+        assert sent["headers"]["authorization"].startswith("vapid t="), "ไม่มี VAPID JWT"
+
+        line_calls = []
+        old_line = notify.LineUtils.send_push_notification
+        notify.LineUtils.send_push_notification = lambda uid, **kw: line_calls.append(uid) or True
+        codes = iter([])
+        old_send = notify.send_web_push
+        notify.send_web_push = lambda s, payload: next(codes)
+        try:
+            with _sqlite_session() as session:
+                _seed_web_world(session)
+                DBManagerPush.save_subscription(session, "U_A", "https://p/1", "k", "a")
+                codes = iter([201])
+                assert notify.notify_user(session, "U_A", title="t", body="b") and not line_calls
+                codes = iter([410])
+                assert notify.notify_user(session, "U_A", title="t", body="b") and line_calls == ["U_A"]
+                assert DBManagerPush.get_subscriptions(session, "U_A") == [], "410 แล้วไม่ลบ"
+                # เครื่องเดิมเปลี่ยนบัญชี → ย้ายไปเป็นของคนใหม่ ไม่ซ้ำ
+                DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")
+                DBManagerPush.save_subscription(session, "U_B", "https://p/2", "k", "a")
+                assert not DBManagerPush.get_subscriptions(session, "U_A")
+                assert len(DBManagerPush.get_subscriptions(session, "U_B")) == 1
+                assert not DBManagerPush.delete_subscription(session, "https://p/2", "U_A")
+        finally:
+            notify.LineUtils.send_push_notification = old_line
+            notify.send_web_push = old_send
+    finally:
+        pywebpush.requests.post, settings.VAPID_PRIVATE_KEY = old_post, old_key
+    return "ถอดรหัสตรง, 201 ไม่ส่ง LINE, 410 ลบแล้วตกไป LINE, ย้ายเจ้าของ endpoint"
+
+
 @check("สแกนบนเว็บ: ผูกรูปของคนอื่นไม่ได้ และส่วนลดถูกกระจายตอนบันทึกโดยตัดงบเท่ายอดจ่ายจริง")
 def _():
     from model.db import DBManagerTransactions, merge_edit_discounts

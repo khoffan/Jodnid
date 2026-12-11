@@ -12,6 +12,22 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/web-first` ขั้น 4: Web Push
+
+- `python scripts/verify_pipeline.py` → **62/62** หัวข้อใหม่: เข้ารหัส payload ด้วย `pywebpush` จริงแล้วถอดด้วย
+  กุญแจฝั่งผู้รับได้ตรง + มี VAPID JWT, 201 ไม่ส่ง LINE, 410 ลบ subscription แล้วตกไป LINE, endpoint ย้ายเจ้าของได้
+- `alembic upgrade` → `downgrade -1` → `upgrade` ผ่าน
+- จอ 390px + uvicorn + Postgres ในเครื่อง + VAPID ชั่วคราว (ไม่แตะ `.env`):
+  - กดเปิดแจ้งเตือน → ได้ subscription FCM จริง บันทึกลง DB → กด "ทดลองส่ง" → ส่งผ่าน FCM จริง
+    แจ้งเตือนขึ้นใน SW (`getNotifications()` เห็น "🔔 จดนิด")
+  - push ผ่าน CDP → SW แสดง title/body และเก็บ url ไว้เปิดตอนแตะ
+  - context แบบ incognito: Chrome ไม่รองรับ push → ขึ้น "เปิดแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง"
+  - `pushManager.subscribe` ใน Chromium ทดสอบค้างนาน → ใส่ timeout 20 วิ กันปุ่มค้าง
+- ไม่ได้ยิง cron จริง (จะส่ง LINE ไปหาผู้ใช้ใน DB ที่ไม่มี subscription) — logic ตรวจใน verify แทน
+- ยังไม่ได้ตรวจ: มือถือจริง (Android/iOS), แตะแจ้งเตือนแล้วเปิดหน้า
+
+---
+
 ## 2026-12-11 (+07) — `feature/web-first` ขั้น 3: session cookie 30 วัน + เปิดตอนออฟไลน์
 
 - ตาราง `websession` (Alembic `1a29d250be7c`) เก็บ sha256 ของ token, cookie `jodnid_session`

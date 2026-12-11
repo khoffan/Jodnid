@@ -9,6 +9,7 @@ from ai.ocr import extract_text_from_image
 from ai.text_nlp import extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
+from helper.notify import send_web_push
 from helper.utils import LineUtils, Utilities
 from helper.webhook_helper import confirme_data_from_edit
 from middleware.line_auth import (
@@ -23,6 +24,7 @@ from model.db import (
     DBManagerCategories,
     DBManagerDashboard,
     DBManagerForecast,
+    DBManagerPush,
     DBManagerTransactions,
     DBManagerUsers,
     build_temp_edit_view,
@@ -50,6 +52,20 @@ class WebUndoRequest(BaseModel):
 
 
 MAX_SCAN_BYTES = 10 * 1024 * 1024
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=1000, pattern=r"^https://")
+    keys: PushKeys
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=1000)
 
 
 class WebParseRequest(BaseModel):
@@ -284,6 +300,51 @@ class LiffApi:
                 db, user_id=user_id, file_path=saved_path
             )
             return {**build_temp_edit_view(ocr["text"]), "attachment_id": attachment_id}
+
+        # --- Web Push: public key ไม่ใช่ความลับ ส่งจาก backend แทน VITE_* จะได้มีที่ตั้งค่าที่เดียว ---
+        @router.get("/web/push/key")
+        def get_push_key(user: dict = Depends(get_current_user)):
+            ensure_same_user(user)
+            return {"public_key": settings.VAPID_PUBLIC_KEY}
+
+        @router.post("/web/push/subscribe", status_code=status.HTTP_201_CREATED)
+        def subscribe_push(
+            req: PushSubscribeRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            DBManagerPush.save_subscription(
+                db, user_id, req.endpoint, req.keys.p256dh, req.keys.auth
+            )
+            return {"success": True}
+
+        @router.post("/web/push/unsubscribe")
+        def unsubscribe_push(
+            req: PushUnsubscribeRequest,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            return {"success": DBManagerPush.delete_subscription(db, req.endpoint, user_id)}
+
+        # ปุ่ม "ทดลองส่ง" ในเว็บ — ส่งเฉพาะ Web Push ไม่ตกไป LINE
+        @router.post("/web/push/test")
+        def test_push(user: dict = Depends(get_current_user), db: Session = Depends(get_session)):
+            user_id = ensure_same_user(user)
+            if not settings.VAPID_PRIVATE_KEY:
+                raise HTTPException(status_code=503, detail="ยังไม่ได้ตั้งค่าการแจ้งเตือนบนเซิร์ฟเวอร์")
+            sent = 0
+            for sub in DBManagerPush.get_subscriptions(db, user_id):
+                code = send_web_push(
+                    sub, {"title": "🔔 จดนิด", "body": "เปิดแจ้งเตือนเรียบร้อย", "url": "/add?webapp=true"}
+                )
+                if code in (404, 410):
+                    DBManagerPush.delete_subscription(db, sub.endpoint)
+                sent += 200 <= code < 300
+            if not sent:
+                raise HTTPException(status_code=404, detail="ไม่พบเครื่องที่เปิดแจ้งเตือนไว้")
+            return {"success": True, "sent": sent}
 
         @router.get("/forecast")
         def get_forecast(

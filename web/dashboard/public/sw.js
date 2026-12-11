@@ -64,3 +64,28 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(asset(request));
   }
 });
+
+// Web Push จาก cron (เตือนจด / งบใกล้เกิน / สรุปเดือน) — payload: { title, body, url }
+self.addEventListener("push", (event) => {
+  const data = event.data ? event.data.json() : {};
+  event.waitUntil(
+    self.registration.showNotification(data.title || "จดนิด", {
+      body: data.body || "",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url: data.url || "/add?webapp=true" },
+    }),
+  );
+});
+
+// แตะแจ้งเตือน → ใช้หน้าต่างแอปที่เปิดอยู่ถ้ามี ไม่งั้นเปิดใหม่
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+      const win = wins.find((w) => w.url.startsWith(self.location.origin));
+      return win ? win.focus().then((w) => w.navigate(url)) : self.clients.openWindow(url);
+    }),
+  );
+});

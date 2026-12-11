@@ -35,6 +35,16 @@ class WebSession(SQLModel, table=True):
     expires_at: datetime
 
 
+# --- Web Push: 1 แถวต่อ 1 เบราว์เซอร์/เครื่อง (endpoint ไม่ซ้ำ) ---
+class PushSubscription(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    endpoint: str = Field(unique=True)
+    p256dh: str
+    auth: str
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 # --- 2. ตาราง Attachments (เก็บข้อมูลไฟล์แยกต่างหาก) ---
 class Attachments(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

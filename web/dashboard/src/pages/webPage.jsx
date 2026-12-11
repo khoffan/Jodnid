@@ -6,6 +6,7 @@ import TransactionListPage from "../features/webapp/transaction/pages/Transactio
 import AddTransactionPage from "../features/webapp/transaction/pages/AddTransactionPage";
 import LoginCallbackPage from "../features/webapp/auth/pages/LineCallbackPage";
 import { WebOnboarding } from "../features/dashboard/pages/WebOnboarding";
+import { MobileOnboarding } from "../features/dashboard/pages/MobileOnboarding";
 import { OverviewPage } from "../features/dashboard/pages/OverviewPage";
 import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
@@ -53,7 +54,7 @@ export default function WebPage() {
           path="/overview"
           element={
             <div className="max-w-2xl mx-auto">
-              <OverviewPage userId={userId} showNav={false} />
+              <OverviewPage userId={userId} />
             </div>
           }
         />
@@ -65,7 +66,19 @@ export default function WebPage() {
             </div>
           }
         />
-        <Route path="/setup" element={<WebOnboarding userId={userId} />} />
+        <Route
+          path="/setup"
+          element={
+            // มือถือ = stepper ทีละขั้น, จอคอม = หน้าเดียว (logic เดียวกันใน useOnboarding)
+            window.matchMedia("(max-width: 767px)").matches ? (
+              <div className="px-5 pt-8 pb-28 bg-white min-h-screen">
+                <MobileOnboarding userId={userId} />
+              </div>
+            ) : (
+              <WebOnboarding userId={userId} />
+            )
+          }
+        />
         <Route path="/recurring" element={<RecurringPage />} />
         <Route path="/trends" element={<TrendsPage />} />
       </Route>

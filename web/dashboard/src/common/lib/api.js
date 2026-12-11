@@ -12,15 +12,7 @@ const api = axios.create({
   },
 });
 
-api.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem("id_token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-// token หมดอายุ → ให้ web_auth.store เป็นคนจัดการ (LIFF SDK เรียกได้ที่ store นั้นที่เดียว)
+// session หมดอายุ → ให้ web_auth.store เป็นคนจัดการ
 let onUnauthorized = null;
 export const setUnauthorizedHandler = (handler) => {
   onUnauthorized = handler;

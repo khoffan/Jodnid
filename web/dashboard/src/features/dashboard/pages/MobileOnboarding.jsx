@@ -2,14 +2,14 @@ import { useState } from "react";
 import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboarding";
 
 // ---------------------------------------------------------------------------
-// หน้าตั้งค่าเริ่มต้นสาย LIFF (มือถือใน LINE): stepper ทีละขั้น + footer ติดล่างจอ
+// หน้าตั้งค่าเริ่มต้นบนมือถือ: stepper ทีละขั้น + footer ติดล่างจอ (จอคอมใช้ WebOnboarding)
 // logic ทั้งหมดอยู่ใน useOnboarding — ไฟล์นี้มีแต่หน้าจอ
 // ---------------------------------------------------------------------------
 const STEP = { BUDGET: 0, CATEGORIES: 1, REVIEW: 2 };
 const STEP_LABELS = ["ตั้งงบประมาณ", "หมวดหมู่", "ตรวจสอบ"];
 const STEP_ICONS = ["💰", "🏷️", "✅"];
 
-export const LiffOnboarding = ({ userId }) => {
+export const MobileOnboarding = ({ userId }) => {
   const onboarding = useOnboarding(userId);
   const {
     setupBudgetOnly,

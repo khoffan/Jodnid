@@ -11,7 +11,6 @@ from core.config_settings import settings
 from helper.logger import JodNidLogger
 from helper.notify import send_web_push
 from helper.utils import LineUtils, Utilities
-from helper.webhook_helper import confirme_data_from_edit
 from middleware.line_auth import (
     SESSION_COOKIE,
     ensure_same_user,
@@ -37,8 +36,7 @@ from model.models import get_session
 
 
 class LineLoginRequest(BaseModel):
-    code: str | None = None
-    id_token: str | None = None
+    code: str = Field(min_length=1, max_length=512)
 
 
 class LineWebTransactionRequest(BaseModel):
@@ -113,13 +111,6 @@ def set_session_cookie(response: Response, token: str) -> None:
     )
 
 
-def _temp_not_found() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="ไม่พบรายการนี้ หรือรายการหมดอายุ/ถูกบันทึกไปแล้ว",
-    )
-
-
 class LiffApi:
     def __init__(self, logger: JodNidLogger, line_access_token: str):
         self.logger = logger
@@ -134,13 +125,10 @@ class LiffApi:
         async def update_user_profile(
             req: LineLoginRequest, response: Response, db: Session = Depends(get_session)
         ):
+            # LINE Login (web): แลก code → id_token → ตรวจกับ LINE → ออก session cookie ของเราเอง
             is_test_mode = settings.TEST_MODE
-            if req.code is not None:
-                token = await exchange_code_for_tokens(req.code, is_test_mode)
-                id_token = token.get("id_token")
-            else:
-                id_token = req.id_token
-
+            token = await exchange_code_for_tokens(req.code, is_test_mode)
+            id_token = token.get("id_token")
             if not id_token:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -158,16 +146,13 @@ class LiffApi:
                 },
             )
 
-            # login ผ่านเว็บ (code จาก LINE Login) → ออก session cookie 30 วัน ให้ PWA ไม่ต้อง login ทุกครั้ง
-            # LIFF ส่ง id_token มาเอง ไม่ต้องมี cookie
-            if req.code is not None:
-                set_session_cookie(
-                    response, DBManagerUsers.create_web_session(db, user_payload.get("sub"))
-                )
+            # session cookie 30 วัน ให้ PWA ไม่ต้อง login ทุกครั้ง — id_token ของ LINE ไม่ส่งกลับไปหน้าเว็บ
+            set_session_cookie(
+                response, DBManagerUsers.create_web_session(db, user_payload.get("sub"))
+            )
 
             return {
                 "success": True,
-                "id_token": id_token,  # ส่ง id_token กลับไปให้ React เก็บไว้
                 "user_info": {
                     "user_id": user_payload.get("sub"),
                     "name": user_payload.get("name"),
@@ -559,77 +544,6 @@ class LiffApi:
                 user_id=user_id,
             )
             return {"success": True, "data": data}
-
-        @router.get("/temp-transaction/{temp_id}")
-        async def get_temp_transaction(
-            temp_id: str,
-            user: dict = Depends(get_current_user),
-            db: Session = Depends(get_session),
-        ):
-            user_id = ensure_same_user(user)
-            data = DBManagerTransactions.get_user_temp_transaction(db, temp_id, user_id)
-            logger.info(
-                module="transaction_edit",
-                message=f"temp_id: {temp_id}, found: {data is not None}",
-                user_id=user_id,
-            )
-            if data is None:
-                raise _temp_not_found()
-            # คง field เดิม (raw_data ฯลฯ) ไว้ให้ LIFF เวอร์ชันเก่า + เพิ่มมุมมองสำหรับหน้าแก้ไข
-            return {
-                **data.model_dump(),
-                **build_temp_edit_view(data.raw_data),
-            }
-
-        @router.delete("/temp-transaction/{temp_id}")
-        async def cancel_temp_transaction(
-            temp_id: str,
-            user: dict = Depends(get_current_user),
-            db: Session = Depends(get_session),
-        ):
-            user_id = ensure_same_user(user)
-            if DBManagerTransactions.get_user_temp_transaction(db, temp_id, user_id) is None:
-                raise _temp_not_found()
-            DBManagerTransactions.delete_temp_transaction(db, temp_id=temp_id)
-            logger.info(
-                module="transaction_edit", message=f"cancel temp_id: {temp_id}", user_id=user_id
-            )
-            return {"success": True, "message": "ยกเลิกรายการแล้ว"}
-
-        @router.post("/transactions/confirm-bulk")
-        async def confirme_transaction_bulk_edit(
-            data: dict,
-            user: dict = Depends(get_current_user),
-            db: Session = Depends(get_session),
-        ):
-            user_id = ensure_same_user(user, data.get("user_id"))
-            items = data.get("items")
-            temp_id = data.get("temp_id")
-            # 🔒 ต้องเป็น temp ของผู้ใช้คนนี้ที่ยังไม่หมดอายุ — ข้อความ LINE จะถูกส่งหา user_id นี้
-            if DBManagerTransactions.get_user_temp_transaction(db, temp_id, user_id) is None:
-                raise _temp_not_found()
-            logger.info(
-                module="transaction_confirm_edit",
-                message=f"Confirming bulk transaction for user_id: {user_id} with temp_id: {temp_id}",
-                user_id=user_id,
-            )
-            # LIFF เวอร์ชันเก่าไม่ส่ง discounts มา = บันทึกราคาเต็ม (ไม่ถูกตัดงบเพิ่ม)
-            saved = confirme_data_from_edit(
-                db, temp_id, user_id, items, logger, discounts=data.get("discounts")
-            )
-            if saved is None:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="เกิดข้อผิดพลาดในการบันทึก กรุณาลองใหม่อีกครั้ง",
-                )
-            if not saved:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="บันทึกไม่สำเร็จ รายการนี้อาจถูกบันทึกไปแล้ว",
-                )
-            return {"success": True, "message": "Confirm bulk transaction"}
-
-        
 
         @router.post("/budget/setup")
         async def setup_budget(

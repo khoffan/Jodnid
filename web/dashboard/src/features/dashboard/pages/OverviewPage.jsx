@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
-import { BarChart3, CalendarDays, Home, SlidersHorizontal } from "lucide-react";
 import { useOverviewStore } from "../store/overview.store";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
 import { StatCard } from "../components/dashboard/StatCard";
@@ -9,8 +8,7 @@ import { ForecastCard } from "../components/dashboard/ForecastCard";
 
 const RING = 2 * Math.PI * 64;
 
-// showNav: แถบเมนูลอยของ LIFF — สาย web มี WebNavbar อยู่แล้ว
-export const OverviewPage = ({ userId, showNav = true }) => {
+export const OverviewPage = ({ userId }) => {
   const { overviewStat, loading, error, forecast, fetchOverviewStat, fetchForecast } =
     useOverviewStore();
 
@@ -41,7 +39,7 @@ export const OverviewPage = ({ userId, showNav = true }) => {
   const ringColor = usedPercent > 100 ? "#d93025" : "var(--color-primary)";
 
   return (
-    <div className="pb-32">
+    <div className="pb-8">
       <section aria-label="งบเดือนนี้" className="bg-canvas-night text-white px-5 pt-8 pb-14 space-y-5">
         <div className="flex justify-between items-center">
           <h1 className="text-lg font-semibold">
@@ -124,42 +122,6 @@ export const OverviewPage = ({ userId, showNav = true }) => {
           <p className="text-center py-6 text-ink-mute text-sm">ยังไม่มีข้อมูล</p>
         )}
       </main>
-
-      {/* ทางไปหน้าอื่นของ LIFF (เดิมเข้าได้จากลิงก์ใน LINE เท่านั้น) */}
-      {showNav && (
-      <nav aria-label="เมนูหลัก" className="fixed bottom-5 inset-x-0 mx-auto max-w-md px-4">
-        <div className="grid grid-cols-4 gap-1 bg-canvas-night rounded-full p-1.5 shadow-overlay">
-          <Link
-            to="/"
-            aria-current="page"
-            className="min-h-12 rounded-full bg-primary text-on-primary flex items-center justify-center gap-1.5 text-sm font-bold"
-          >
-            <Home size={18} aria-hidden="true" /> ภาพรวม
-          </Link>
-          <Link
-            to="/summary/daily"
-            aria-label="สรุปวันนี้"
-            className="min-h-12 rounded-full text-hairline flex items-center justify-center"
-          >
-            <CalendarDays size={20} aria-hidden="true" />
-          </Link>
-          <Link
-            to="/summary/monthly"
-            aria-label="สรุปเดือนนี้"
-            className="min-h-12 rounded-full text-hairline flex items-center justify-center"
-          >
-            <BarChart3 size={20} aria-hidden="true" />
-          </Link>
-          <Link
-            to="/setup"
-            aria-label="ตั้งงบ"
-            className="min-h-12 rounded-full text-hairline flex items-center justify-center"
-          >
-            <SlidersHorizontal size={20} aria-hidden="true" />
-          </Link>
-        </div>
-      </nav>
-      )}
     </div>
   );
 };

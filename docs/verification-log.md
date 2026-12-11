@@ -12,6 +12,21 @@
 
 ---
 
+## 2026-12-11 (+07) — `feature/remove-liff` ขั้น 7a: ตัด LIFF
+
+- `python scripts/verify_pipeline.py` → **64/64** (ลบหัวข้อ Flex→route LIFF 1 ข้อ; route ของผู้ใช้ป้องกันครบ 26 route)
+- `npm run lint` / `npm run build` ผ่าน, bundle ไม่มี `liff` แล้ว
+- จอ 390px และ 1280px กับ uvicorn + Postgres ในเครื่อง: ไม่มี session → `/login`; login แล้วเปิดตรงทุก route
+  (`/overview`, `/summary/daily|monthly`, `/setup`, `/trends`, `/recurring`, `/`) ได้หน้าที่ขอ
+  ไม่มี request ไหนแนบ `Authorization`, ไม่มี console error; `/setup` มือถือเป็น stepper จอคอมเป็นหน้าเดียว;
+  logout แล้ว cookie หาย
+- เจอ/แก้ระหว่างทาง: store เริ่ม `loading: false` → `AuthGuard` พาไป `/login` ก่อน `initApp` ทำงาน
+  deep link ทุกหน้าเด้งไป `/` (เดิม LiffPage render ก่อนจึงบังไว้) → เริ่มที่ `true`;
+  `/login/callback` ไม่ยิง `/me` ซ้อนกับ `completeLineLogin`
+- ยังไม่ได้ตรวจ: LINE Login จริง (แลก `code`)
+
+---
+
 ## 2026-12-11 (+07) — `feature/web-first` ขั้น 6: ค้นหา, รายการประจำ, กราฟเทียบเดือน, จดตอนออฟไลน์
 
 - `python scripts/verify_pipeline.py` → **65/65** หัวข้อใหม่/เพิ่ม: ค้นหา (ชื่อ/หมวด/ทุกเดือน/ช่วงยอด/`%` ไม่เป็น

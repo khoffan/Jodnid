@@ -75,10 +75,8 @@ export default function LoginPage() {
           </div>
         )}
 
-        {/* ข้อความเตือนสำหรับผู้ใช้ Web */}
         <p className="text-xs text-gray-400 mt-8 text-center">
-          ระบบจะเชื่อมต่อข้อมูลอัตโนมัติเมื่อเข้าใช้งานผ่าน LIFF หรือ LINE
-          Browser
+          เข้าสู่ระบบครั้งเดียว ใช้ต่อได้ 30 วันบนเครื่องนี้
         </p>
       </div>
     </div>

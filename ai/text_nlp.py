@@ -86,36 +86,6 @@ def extract_transactions(
         return None
 
 
-def is_transaction_message(api_key: str, user_prompt: str) -> bool:
-    """
-    ใช้ AI ตรวจสอบว่าข้อความเป็นรายการรับ-จ่ายหรือไม่
-    คืนค่า True หากเป็นรายการ, False หากไม่ใช่
-    """
-    client = OpenAI(api_key=api_key, base_url="https://api.opentyphoon.ai/v1")
-
-    system_prompt = (
-        "Check if the message is about financial transactions (income/expense/buy/sell/pay).\n"
-        "Return ONLY 'true' or 'false'. No explanation."
-    )
-
-    try:
-        response = client.chat.completions.create(
-            model="typhoon-v2.5-30b-a3b-instruct",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0,  # ต้องการความแม่นยำสูงสุด
-            max_tokens=200,  # ใช้ token น้อยมากเพราะตอบแค่คำเดียว
-        )
-
-        result = response.choices[0].message.content.strip().lower()
-        return "true" in result
-    except Exception as e:
-        print(f"Validation Error: {e}")
-        return True  # Fallback เป็น True เพื่อให้ไปเช็คต่อที่ตัวหลักหาก AI ตัวเล็กพัง
-
-
 def generate_monthly_insight(api_key: str, stats: Dict[str, Any]) -> str | None:
     """
     ให้ LLM เรียบเรียงคำแนะนำสั้นๆ จากตัวเลขสรุปของเดือน (`DBManagerForecast.get_month_insight_stats`)

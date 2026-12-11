@@ -115,10 +115,10 @@ python scripts/seed_config.py --list
 
 **ทำไมต้องเทส:** เดิมเป็นค่า hardcode `"Active"/"Connected"/"Online"` ตลอด ไม่ว่าระบบจะล่มหรือไม่
 
-- [ ] เปิดหน้าแรก → การ์ด 4 ใบแสดง Database, LINE API, OCR/ข้อความ, Maintenance
-- [ ] การ์ด LINE API ขึ้นชื่อ bot จริง (ดึงจาก `GET /v2/bot/info`) ไม่ใช่คำว่า "Online" ลอยๆ
+- [ ] เปิดหน้าแรก → การ์ด 4 ใบแสดง Database, Web Push, OCR/ข้อความ, Maintenance
+- [ ] การ์ด Web Push เป็น "VAPID ready" สีเขียวเมื่อตั้ง `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` แล้ว
 - [ ] ปิดสวิตช์ `is_maintenance_mode` แล้วเปิด → การ์ด Maintenance เปลี่ยนเป็น "กำลังปรับปรุง" สีเหลืองทันที
-- [ ] ลองใส่ `LINE_CHANNEL_ACCESS_TOKEN` ผิดแล้วรีสตาร์ต → การ์ด LINE API เป็นสีแดงพร้อม `HTTP 401` (หน้าเว็บต้องไม่พัง)
+- [ ] เอา `VAPID_PRIVATE_KEY` ออกแล้วรีสตาร์ต → การ์ด Web Push เป็นสีแดง "VAPID not set" (หน้าเว็บต้องไม่พัง)
 
 ### B-4 ปุ่ม Refresh Cache
 
@@ -194,7 +194,7 @@ python scripts/seed_admin.py --uid <firebase-uid-คนที่สอง> --ema
 - [ ] แก้ config หนึ่งตัวด้วยบัญชี admin
 - [ ] เปิดหน้า Logs กรอง module = `admin_audit` → เห็นแถวใหม่
 - [ ] กางแถวนั้นดู payload → มี `action`, `actor` (อีเมลคนทำ), `role` และรายละเอียด เช่น `key`, `value`
-- [ ] ทดสอบครบทุกการกระทำ: สร้าง/แก้/toggle config, refresh cache, เพิ่ม/แก้/ลบหมวดหมู่, สลับ bypass ของผู้ใช้
+- [ ] ทดสอบครบทุกการกระทำ: สร้าง/แก้/toggle config, refresh cache, เพิ่ม/แก้/ลบหมวดหมู่, ซ่อมยอดงบของผู้ใช้
 
 ---
 

@@ -17,36 +17,29 @@ from sqlmodel import Session, select  # noqa: E402
 
 from model.models import SystemConfiguration, engine  # noqa: E402
 
-# ค่าเริ่มต้นต้องตรงกับ default ที่โค้ดฝั่ง webhook ใช้จริง
-# (helper/webhook_helper.py `feature_enabled` และ index.py `is_maintenance_mode`)
+# ค่าเริ่มต้นต้องตรงกับ default ที่โค้ดใช้จริง
+# (routes/api_liff_v1.py `ensure_feature`)
 DEFAULT_CONFIGS = [
     {
         "name": "เปิดใช้งานการอ่านสลิป (OCR)",
         "key": "is_ocr_active",
         "value": "true",
         "value_type": "boolean",
-        "description": "ปิดเมื่อ Typhoon OCR มีปัญหา ผู้ใช้ที่ส่งรูปจะได้ข้อความแจ้งปิดปรับปรุงแทน",
+        "description": "ปิดเมื่อ Typhoon OCR มีปัญหา ปุ่มสแกนบนเว็บจะได้ข้อความแจ้งปิดปรับปรุงแทน",
     },
     {
         "name": "เปิดใช้งานการจดด้วยข้อความ",
         "key": "is_text_active",
         "value": "true",
         "value_type": "boolean",
-        "description": "ปิดเมื่อโมเดลสกัดข้อความมีปัญหา ผู้ใช้ที่พิมพ์ข้อความจะได้ข้อความแจ้งปิดปรับปรุงแทน",
+        "description": "ปิดเมื่อโมเดลสกัดข้อความมีปัญหา ช่องพิมพ์เร็วบนเว็บจะได้ข้อความแจ้งปิดปรับปรุงแทน",
     },
     {
         "name": "โหมดปิดปรับปรุงระบบ",
         "key": "is_maintenance_mode",
         "value": "false",
         "value_type": "boolean",
-        "description": "เปิดเพื่อหยุดรับ event จาก LINE ทั้งหมด ใช้ตอนแก้ระบบหรือย้ายฐานข้อมูล",
-    },
-    {
-        "name": "ย้ายไปเว็บแล้ว (bot ตอบลิงก์เว็บ)",
-        "key": "is_web_only_mode",
-        "value": "false",
-        "value_type": "boolean",
-        "description": "เปิดเมื่อพร้อมปิด bot: ทุกข้อความใน LINE ได้ลิงก์ไปเว็บแทนการจด",
+        "description": "เปิดเพื่อหยุดรับการจดทั้งหมด ใช้ตอนแก้ระบบหรือย้ายฐานข้อมูล",
     },
 ]
 

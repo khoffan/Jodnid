@@ -155,11 +155,7 @@ export const DashboardPage = () => {
             <p className="text-[13px] text-muted">จดจากเว็บ {webPct}% · LINE {100 - webPct}%</p>
           )}
         </Stat>
-        <Stat label="ยอดรวมเดือนนี้" value={`฿${transactions.amount_this_month.toLocaleString()}`}>
-          <p className="text-[13px] text-muted">
-            โหมดบันทึกด่วน {users.bypass_mode.toLocaleString()} คน
-          </p>
-        </Stat>
+        <Stat label="ยอดรวมเดือนนี้" value={`฿${transactions.amount_this_month.toLocaleString()}`} />
       </div>
 
       <div className="flex flex-wrap gap-4 items-stretch">

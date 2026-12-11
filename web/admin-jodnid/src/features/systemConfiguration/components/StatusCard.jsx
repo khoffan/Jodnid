@@ -9,7 +9,7 @@ const buildItems = (status) => {
   if (!status) {
     return [
       { label: "Database", value: "ไม่ทราบสถานะ", state: "unknown" },
-      { label: "LINE API", value: "ไม่ทราบสถานะ", state: "unknown" },
+      { label: "Web Push", value: "ไม่ทราบสถานะ", state: "unknown" },
       { label: "OCR / Text", value: "ไม่ทราบสถานะ", state: "unknown" },
       { label: "Maintenance", value: "ไม่ทราบสถานะ", state: "unknown" },
     ];
@@ -23,9 +23,9 @@ const buildItems = (status) => {
       state: status.database?.ok ? "ok" : "down",
     },
     {
-      label: "LINE API",
-      value: status.line_api?.detail ?? "-",
-      state: status.line_api?.ok ? "ok" : "down",
+      label: "Web Push",
+      value: status.web_push?.detail ?? "-",
+      state: status.web_push?.ok ? "ok" : "down",
     },
     {
       label: "OCR / Text",

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import useUsersStore, { PAGE_SIZE } from "../store/users.store";
-import { Alert, Card, EmptyRow, PageHeader, Pager, Toggle } from "../../../common/components/ui";
+import { Alert, Card, EmptyRow, PageHeader, Pager } from "../../../common/components/ui";
 import { btn } from "../../../common/lib/classes";
 
 const formatDate = (value) => {
@@ -26,8 +26,7 @@ const Avatar = ({ user, size = "w-8 h-8", active = false }) =>
   );
 
 // แผงรายละเอียดของผู้ใช้ที่เลือก — ยืนยันในแผงแทน confirm() และแจ้งผลในแผงแทน alert()
-const UserDetail = ({ user, onToggleBypass, onSyncBudgets }) => {
-  const [confirming, setConfirming] = useState(false);
+const UserDetail = ({ user, onSyncBudgets }) => {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
 
@@ -37,8 +36,6 @@ const UserDetail = ({ user, onToggleBypass, onSyncBudgets }) => {
     setResult(await action());
     setBusy(false);
   };
-
-  const next = !user.use_bypass_mode;
 
   return (
     <Card aria-label="User detail" className="p-5 space-y-5">
@@ -58,55 +55,6 @@ const UserDetail = ({ user, onToggleBypass, onSyncBudgets }) => {
           {result.text}
         </Alert>
       )}
-
-      <div className="space-y-2.5 pt-4 border-t border-line-soft">
-        <div className="flex justify-between items-center gap-3">
-          <div className="space-y-0.5">
-            <p className="font-semibold">⚡ โหมดบันทึกด่วน</p>
-            <p className="text-[13px] text-muted">
-              บันทึกทันทีโดยไม่ต้องกดยืนยัน (ยอดไม่ลงตัวยังถามอยู่)
-            </p>
-          </div>
-          <Toggle
-            checked={user.use_bypass_mode}
-            label="Bypass mode"
-            disabled={busy}
-            onChange={() => setConfirming(true)}
-          />
-        </div>
-        {confirming && (
-          <div className="bg-surface-soft border border-field rounded-[10px] p-3 space-y-2.5">
-            <p>
-              {next ? "เปิด" : "ปิด"}โหมดบันทึกด่วนให้ "{nameOf(user)}"?
-            </p>
-            <div className="flex gap-2 justify-end">
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className="h-10 px-3.5 rounded-lg border border-field bg-white hover:bg-surface-soft"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setConfirming(false);
-                  run(async () => {
-                    const res = await onToggleBypass(user, next);
-                    return res.success
-                      ? { tone: "success", text: `${next ? "เปิด" : "ปิด"}โหมดบันทึกด่วนแล้ว` }
-                      : { tone: "error", text: "ไม่สามารถอัปเดตได้: " + res.error };
-                  });
-                }}
-                className="h-10 px-3.5 rounded-lg bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50"
-              >
-                ยืนยัน
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
 
       <div className="space-y-2.5 pt-4 border-t border-line-soft">
         <div className="space-y-0.5">
@@ -145,7 +93,6 @@ export const UsersPage = () => {
     error,
     fetchUsers,
     setSearch,
-    toggleBypassMode,
     syncBudgets,
     nextPage,
     prevPage,
@@ -167,7 +114,7 @@ export const UsersPage = () => {
     <div className="px-4 sm:px-8 py-7 max-w-[1120px] space-y-5">
       <PageHeader
         title="Users"
-        subtitle={`ผู้ใช้ทั้งหมด ${total.toLocaleString()} คน · เลือกแถวเพื่อปรับโหมดบันทึกด่วนหรือซ่อมยอดงบ`}
+        subtitle={`ผู้ใช้ทั้งหมด ${total.toLocaleString()} คน · เลือกแถวเพื่อซ่อมยอดงบ`}
       >
         <form
           className="w-full sm:w-[340px]"
@@ -201,7 +148,6 @@ export const UsersPage = () => {
                   <th className="px-4 py-2.5 font-medium">ผู้ใช้</th>
                   <th className="px-3 py-2.5 font-medium">สถานะ</th>
                   <th className="px-3 py-2.5 font-medium">สมัครเมื่อ</th>
-                  <th className="px-4 py-2.5 font-medium">บันทึกด่วน</th>
                 </tr>
               </thead>
               <tbody>
@@ -250,9 +196,6 @@ export const UsersPage = () => {
                         <td className="px-3 py-2.5 text-muted whitespace-nowrap">
                           {formatDate(user.created_at)}
                         </td>
-                        <td className="px-4 py-2.5 text-ink-soft">
-                          {user.use_bypass_mode ? "เปิด" : "—"}
-                        </td>
                       </tr>
                     );
                   })}
@@ -278,7 +221,6 @@ export const UsersPage = () => {
             <UserDetail
               key={selected.line_user_id}
               user={selected}
-              onToggleBypass={(user, enabled) => toggleBypassMode(user.line_user_id, enabled)}
               onSyncBudgets={(user) => syncBudgets(user.line_user_id)}
             />
           ) : (

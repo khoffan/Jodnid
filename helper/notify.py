@@ -1,4 +1,4 @@
-"""ช่องทางแจ้งเตือนกลางของ cron: มี Web Push → ส่ง Web Push, ไม่มี/ส่งไม่ถึง → LINE push (ช่วงเปลี่ยนผ่าน)"""
+"""ช่องทางแจ้งเตือนกลางของ cron: Web Push ไปทุกเครื่องที่ผู้ใช้เปิดแจ้งเตือนไว้"""
 
 import json
 
@@ -6,7 +6,6 @@ from pywebpush import WebPushException, webpush
 from sqlmodel import Session
 
 from core.config_settings import settings
-from helper.utils import LineUtils
 from model.db import DBManagerPush
 
 
@@ -38,19 +37,14 @@ def notify_user(
     title: str,
     body: str,
     url: str = "/add?webapp=true",
-    line_content=None,
-    alt_text: str | None = None,
 ) -> bool:
-    """แจ้งเตือนผู้ใช้ 1 คน — line_content ใช้เฉพาะตอนตกไป LINE (เช่น Flex) ไม่ให้ = ใช้ title + body"""
-    if settings.VAPID_PRIVATE_KEY:
-        delivered = False
-        for sub in DBManagerPush.get_subscriptions(db, user_id):
-            status = send_web_push(sub, {"title": title, "body": body, "url": url})
-            if status in (404, 410):  # เครื่องยกเลิก/ถอนแอปแล้ว
-                DBManagerPush.delete_subscription(db, sub.endpoint)
-            delivered = delivered or 200 <= status < 300
-        if delivered:
-            return True
-    return LineUtils.send_push_notification(
-        user_id, content=line_content or f"{title}\n\n{body}", alt_text=alt_text or title
-    )
+    """แจ้งเตือนผู้ใช้ 1 คน คืน True ถ้าถึงอย่างน้อย 1 เครื่อง (ไม่ได้ตั้ง VAPID / ไม่เปิดแจ้งเตือน = False)"""
+    if not settings.VAPID_PRIVATE_KEY:
+        return False
+    delivered = False
+    for sub in DBManagerPush.get_subscriptions(db, user_id):
+        status = send_web_push(sub, {"title": title, "body": body, "url": url})
+        if status in (404, 410):  # เครื่องยกเลิก/ถอนแอปแล้ว
+            DBManagerPush.delete_subscription(db, sub.endpoint)
+        delivered = delivered or 200 <= status < 300
+    return delivered

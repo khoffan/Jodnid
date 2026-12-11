@@ -15,7 +15,7 @@
 | 4 | แจ้งเตือนผ่าน Web Push แทน LINE push | ✅ (เหลือตั้ง VAPID บน server + ทดสอบเครื่องจริง) |
 | 5 | ย้ายผู้ใช้แล้วปิด bot | 🟡 โค้ดพร้อม เหลืองานใน LINE console |
 | 6 | ฟีเจอร์ที่เหนือกว่า LINE | ✅ (เหลือตั้ง cron `/api/cron/recurring`) |
-| 7 | ล้าง LIFF แล้วตามด้วยโค้ด bot (หลังปิด webhook) | 🟡 7a เสร็จใน `feature/remove-liff` รอ merge |
+| 7 | ล้าง LIFF แล้วตามด้วยโค้ด bot (หลังปิด webhook) | ✅ 7a merge แล้ว, 7b ใน `feature/remove-bot` |
 
 ---
 
@@ -107,7 +107,7 @@
 
 ---
 
-## ขั้น 7 — ล้าง LIFF / bot ⬜
+## ขั้น 7 — ล้าง LIFF / bot ✅
 
 ตัดสินใจ 2026-12-11: เลิกใช้กับ LINE แล้ว เก็บแค่ **LINE Login channel**
 **merge ได้หลังปิด webhook เท่านั้น** — ก่อนหน้านั้นปุ่ม "แก้ไข" ใน Flex (`liff.line.me/...?path=/edit-temp/...`)
@@ -126,11 +126,14 @@
 - ⬜ หลัง deploy: ลบ `VITE_LINE_LIFF_ID*` ใน env ของ Vercel, ลบ LIFF app ใน LINE console
   (`LINE_LIFF_ID*` ฝั่ง backend ยังต้องมีจนกว่าจะทำ 7b เพราะ Flex ยังอ้าง)
 
-**7b — ตัดโค้ด bot** (ทำหลัง 7a)
-- ⬜ webhook, Flex, ข้อความตอบกลับ, `TempTransactions`, `LineUtils` ส่วน Messaging API
-  รวม `confirme_data_from_edit` (หลัง 7a ไม่มีโค้ดจริงเรียกแล้ว เหลือแค่ verify) และ `LINE_LIFF_ID*` ใน `Settings`
-- ⬜ `notify_user` เหลือ Web Push อย่างเดียว
-- ⬜ env: `LINE_CHANNEL_ACCESS_TOKEN*`
+**7b — ตัดโค้ด bot** (branch `feature/remove-bot` แตกจาก master — webhook ปิดแล้ว 2026-12-11)
+- ✅ ลบ `/webhook`, `helper/webhook_helper.py`, Flex, `LineUtils`, `line-bot-sdk`,
+  ฟังก์ชัน `TempTransactions` ทั้งหมด (ตารางยังอยู่ — มีข้อมูลเก่า ไม่ drop), `is_transaction_message`
+- ✅ `notify_user` เหลือ Web Push อย่างเดียว
+- ✅ สวิตช์ admin (`is_ocr_active` / `is_text_active` / maintenance) ย้ายมาคุมเส้นทางเว็บผ่าน `ensure_feature()`
+  ลบ `is_web_only_mode` และโหมดบันทึกด่วน (bypass) ของ admin; การ์ดสถานะ "LINE API" → "Web Push"
+- ✅ `Settings` ลบ `LINE_CHANNEL_ACCESS_TOKEN*`, `LINE_LIFF_ID*`, `LINE_API`, `LINE_DATA_API` (ตั้ง `extra="ignore"`)
+- ⬜ หลัง deploy: ลบ env 4 ชุดข้างบนออกจาก Render และ `.env`
 
 ---
 

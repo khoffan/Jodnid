@@ -7,7 +7,6 @@ sqlmodel==0.0.37
 python-multipart==0.0.22
 python-dotenv==1.2.2
 psycopg2-binary==2.9.11
-line-bot-sdk==3.22.0
 Pillow==12.2.0
 cloudinary==1.44.2
 pydantic-settings==2.13.1

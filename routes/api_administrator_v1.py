@@ -37,15 +37,13 @@ def _succeeded(result: object) -> bool:
 
 
 class AdministratorAPIs:
-    def __init__(self, logger: JodNidLogger, line_access_token: str):
+    def __init__(self, logger: JodNidLogger):
         self.logger = logger
-        self.line_access_token = line_access_token
         self.router = APIRouter(prefix="/api/administrator", tags=["administrator"])
 
     def setup_router(self):
         router = self.router
         logger = self.logger
-        line_access_token = self.line_access_token
 
         @router.get("/status")
         def get_system_status(
@@ -56,7 +54,7 @@ class AdministratorAPIs:
             logger.info(module="administrator", message="fetching status", user_id=user.uid)
             return {
                 "success": True,
-                "data": DBManagerAdmin.get_system_status(db, line_access_token),
+                "data": DBManagerAdmin.get_system_status(db),
             }
 
         @router.get("/metrics")
@@ -110,26 +108,6 @@ class AdministratorAPIs:
                 "success": True,
                 "data": DBManagerUsers.search_users(db, search=search, limit=limit, offset=offset),
             }
-
-        @router.patch("/users/bypass-mode")
-        def set_user_bypass(
-            data: dict,
-            db: Session = Depends(get_session),
-            user: Administrator = Depends(require_role(ROLE_ADMIN)),
-        ):
-            line_user_id = data.get("line_user_id")
-            if not line_user_id:
-                return {"success": False, "message": "Missing line_user_id"}
-
-            enabled = bool(data.get("enabled"))
-            result = DBManagerUsers.set_user_bypass_mode(db, line_user_id, enabled)
-            audit_log(
-                logger,
-                user,
-                "set_user_bypass_mode",
-                {"line_user_id": line_user_id, "enabled": enabled, "success": _succeeded(result)},
-            )
-            return result
 
         @router.post("/users/sync-budgets")
         def sync_user_budgets(

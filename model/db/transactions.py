@@ -10,7 +10,7 @@ from sqlmodel import Session, col, func, or_, select
 
 from model.db.billable import select_billable_items
 from model.db.categories import DBManagerCategories
-from model.models import Attachments, Categories, TempTransactions, Transactions, UserBudget
+from model.models import Attachments, Categories, Transactions, UserBudget
 
 
 def _resolve_transaction_date(raw_date: Any, now: datetime) -> datetime:
@@ -33,42 +33,6 @@ def _resolve_transaction_date(raw_date: Any, now: datetime) -> datetime:
 
 
 class DBManagerTransactions:
-    @staticmethod
-    def save_temp_transaction(
-        session: Session,
-        user_id: str,
-        raw_data: List[Dict[str, Any]],
-        attachment_id: str = None,
-        source_type: str = "text",
-    ):
-        try:
-            temp_entry = TempTransactions(
-                user_id=user_id,
-                raw_data=raw_data,
-                attachment_id=attachment_id,
-                source_type=source_type,
-            )
-            session.add(temp_entry)
-            session.commit()
-            session.refresh(temp_entry)
-            return temp_entry.id
-        except Exception as e:
-            print(f"Error in save_temp_transaction: {str(e)}")
-            return None
-
-    @staticmethod
-    def delete_temp_transaction(session: Session, temp_id: str):
-        try:
-            temp = session.get(TempTransactions, temp_id)
-            if temp:
-                session.delete(temp)
-                session.commit()
-                return True
-            return False
-        except Exception as e:
-            print(f"Error in delete_temp_transaction: {str(e)}")
-            return False
-
     @staticmethod
     def undo_transaction(session: Session, user_id: str, undo_token: str):
         try:
@@ -121,13 +85,10 @@ class DBManagerTransactions:
             print(f"Error in undo_transaction: {str(e)}")
             return False
 
-    # บันทึกจากชั่วคร่าวเข้าตารางจริง (รองรับทั้งกรณีมี Temp และไม่มี Temp)
-
-
+    # บันทึกรายการเข้าตารางจริง + ตัดงบที่หมวดแม่
     @staticmethod
     def save_transaction(
         session: Session,
-        temp: TempTransactions = None,
         user_id: str = None,
         edit: bool = False,
         items: List[Dict[str, Any]] = None,
@@ -136,8 +97,7 @@ class DBManagerTransactions:
         undo_token: str = None,
         grand_total: float = None,
     ):
-        # 🎯 หา user_id หลักที่จะใช้ในลูปนี้
-        current_user_id = temp.user_id if temp else user_id
+        current_user_id = user_id
 
         # 1. ดึงหมวด "อื่นๆ" ของระบบ (Global Fallback)
         statement_other = select(Categories).where(
@@ -158,14 +118,7 @@ class DBManagerTransactions:
         now = datetime.now()
         batch_undo_token = undo_token or str(uuid.uuid4())
 
-        if edit:
-            raw_data = items
-        elif temp is None:
-            raw_data = items
-        else:
-            raw_data = temp.raw_data.get("transactions", [])
-            if grand_total is None:
-                grand_total = temp.raw_data.get("grand_total")
+        raw_data = items
 
         # เผื่อผู้เรียกส่งก้อน dict เต็มๆ มาแทนที่จะแกะ transactions ออกมาก่อน
         if isinstance(raw_data, dict):
@@ -229,9 +182,7 @@ class DBManagerTransactions:
                 transaction_date=tx_date,
                 source_type=item.get("source_type", "text"),
                 is_confirmed=not skip_confirm,
-                attachment_id=attachment_id
-                if attachment_id
-                else (temp.attachment_id if temp else None),
+                attachment_id=attachment_id,
                 undo_token=batch_undo_token,
             )
             session.add(new_tx)
@@ -255,12 +206,9 @@ class DBManagerTransactions:
             total_amount += amount
             item_count += 1
 
-        # ลบ Temp และ Commit
-        if temp is not None:
-            session.delete(temp)
         session.commit()
 
-        # 6. ดึงข้อมูล Budget ที่อัปเดตแล้วส่งกลับไปแสดงผลบน LINE Flex Message
+        # 6. ดึงข้อมูล Budget ที่อัปเดตแล้วส่งกลับ (หน้าเว็บเตือนหมวดที่เกินงบ)
         for b_id in processed_parent_ids:
             b = session.get(UserBudget, b_id)
             if b:
@@ -283,11 +231,10 @@ class DBManagerTransactions:
             "total_matched": total_matched,
         }
 
-    # --- 3. ย้ายข้อมูลจาก Temp ไปเป็น Transaction จริง (รองรับ Category และ Attachment) ---
+    # --- 3. จุดเข้าที่ route/รายการประจำเรียก (กันไม่ให้ exception หลุดไปถึงผู้ใช้) ---
     @staticmethod
     def confirm_and_save_transaction(
         session: Session,
-        temp_id: str = None,
         user_id: str = None,
         edit: bool = False,
         items: List[Dict[str, Any]] = None,
@@ -297,37 +244,22 @@ class DBManagerTransactions:
         grand_total: float = None,
     ):
         try:
-            # 1. ดึงข้อมูลชั่วคราว
-            if temp_id is None and items is not None:
-                return DBManagerTransactions.save_transaction(
-                    session=session,
-                    temp=None,
-                    user_id=user_id,
-                    edit=edit,
-                    items=items,
-                    skip_confirm=skip_confirm,
-                    attachment_id=attachment_id,
-                    undo_token=undo_token,
-                    grand_total=grand_total,
-                )
-            else:
-                temp = session.get(TempTransactions, temp_id)
-                if not temp:
-                    return False
-                return DBManagerTransactions.save_transaction(
-                    session=session,
-                    temp=temp,
-                    user_id=None,
-                    edit=edit,
-                    items=items,
-                    skip_confirm=skip_confirm,
-                    undo_token=undo_token,
-                )
+            if items is None:
+                return False
+            return DBManagerTransactions.save_transaction(
+                session=session,
+                user_id=user_id,
+                edit=edit,
+                items=items,
+                skip_confirm=skip_confirm,
+                attachment_id=attachment_id,
+                undo_token=undo_token,
+                grand_total=grand_total,
+            )
         except Exception as e:
             print(f"Error in confirm_and_save_transaction: {str(e)}")
             return False
 
-    # --- 4. บันทึก Metadata ของรูปภาพ ---
     @staticmethod
     def create_attachment_record(
         session: Session, user_id: str, file_path: str, file_type: str = "image/jpeg"
@@ -353,32 +285,6 @@ class DBManagerTransactions:
         attachment = session.get(Attachments, attachment_id)
         return attachment is not None and attachment.user_id == user_id
 
-    # ดึงข้อมูล temp transaction เพื่อแสดงผลก่อนยืนยัน (กรณีมี temp_id)
-    @staticmethod
-    def get_temp_transaction_data(session: Session, temp_id):
-        try:
-            statement = select(TempTransactions).where(TempTransactions.id == temp_id)
-            return session.exec(statement).first()
-        except Exception as e:
-            print(f"Error in get_temp_transaction_data: {str(e)}")
-            return None
-
-    @staticmethod
-    def get_user_temp_transaction(
-        session: Session, temp_id: str, user_id: str
-    ) -> TempTransactions | None:
-        """คืน temp ที่ยังไม่หมดอายุและเป็นของ `user_id` เท่านั้น ไม่งั้นคืน None
-
-        ไม่แยกกรณี "ไม่มี" กับ "เป็นของคนอื่น" เพื่อไม่ให้เดา temp_id ของคนอื่นได้
-        """
-        temp = session.get(TempTransactions, temp_id)
-        if not temp or temp.user_id != user_id:
-            return None
-        if temp.expires_at and temp.expires_at < datetime.utcnow():
-            return None
-        return temp
-
-    # ---------------------------------------------------------------- web app: ประวัติ/แก้/ลบ/export
     @staticmethod
     def _adjust_budget(session: Session, tx: Transactions, sign: int) -> None:
         """ปรับ `current_spent` ตามรายการนี้: sign=+1 ตัดงบ, -1 คืนงบ (ไม่ต่ำกว่า 0)

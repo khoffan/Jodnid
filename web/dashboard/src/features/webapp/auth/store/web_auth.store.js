@@ -4,6 +4,7 @@ import api, { setUnauthorizedHandler } from "../../../../common/lib/api";
 const testMode = import.meta.env.VITE_TEST_MODE;
 
 const OAUTH_STATE_KEY = "line_oauth_state";
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 // โปรไฟล์ล่าสุด (user_id/ชื่อ/รูป ไม่มี token) ให้เปิดแอปตอนออฟไลน์แล้วจดเข้าคิวได้ — ล้างตอน logout
 const LAST_USER_KEY = "jodnid_last_user";
 
@@ -95,8 +96,13 @@ export const useWebAuthStore = create((set) => ({
 
     const redirectUri = window.location.origin + "/login/callback";
     // state แบบสุ่มที่เดาไม่ได้ เก็บไว้เทียบตอน LINE redirect กลับ (กัน CSRF ของ OAuth)
+    // ต้องเป็น localStorage: บน iOS login ผ่านแอป LINE แล้ว callback เปิดในแท็บใหม่ (sessionStorage แยกต่อแท็บ)
+    // state ไม่ใช่ token — ใช้ได้ครั้งเดียวและหมดอายุใน 10 นาที
     const state = crypto.randomUUID();
-    sessionStorage.setItem(OAUTH_STATE_KEY, state);
+    localStorage.setItem(
+      OAUTH_STATE_KEY,
+      JSON.stringify({ state, expiresAt: Date.now() + OAUTH_STATE_TTL_MS }),
+    );
 
     window.location.href = `https://access.line.me/oauth2/v2.1/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(
       redirectUri,
@@ -110,9 +116,15 @@ export const useWebAuthStore = create((set) => ({
 
   // หน้า /login/callback: ตรวจ state แล้วแลก code เป็น session (ทำครั้งเดียวต่อ code)
   completeLineLogin: async (code, state) => {
-    const expectedState = sessionStorage.getItem(OAUTH_STATE_KEY);
-    sessionStorage.removeItem(OAUTH_STATE_KEY);
-    if (!code || !state || state !== expectedState) {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(OAUTH_STATE_KEY) || "null");
+    } catch {
+      saved = null;
+    }
+    localStorage.removeItem(OAUTH_STATE_KEY);
+    const stateValid = saved && saved.state === state && Date.now() < saved.expiresAt;
+    if (!code || !state || !stateValid) {
       return {
         success: false,
         error: "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาเข้าสู่ระบบใหม่",

@@ -173,7 +173,7 @@ export default function AddTransactionPage() {
     const withGuess = (i) => ({ ...i, category: guessCategory(i.note) || "อื่นๆ", date: localDate(0) });
 
     let items = null;
-    // ชื่อที่เคยจดทั้งหมด → ใช้ผลแยกในเครื่องเลย (เหมือนด่าน regex ของ LINE) ไม่งั้นให้ LLM แยก + เลือกหมวด
+    // ชื่อที่เคยจดทั้งหมด → ใช้ผลแยกในเครื่องเลย ไม่งั้นให้ LLM แยก + เลือกหมวด
     // LLM รู้จักแค่รายจ่าย → บรรทัด "+" (รายรับ) แยกในเครื่องเสมอ
     const allKnown =
       local.invalid.length === 0 &&
@@ -281,7 +281,7 @@ export default function AddTransactionPage() {
           </p>
         )}
 
-        {/* พิมพ์เร็ว: แบบเดียวกับแชท LINE หลายบรรทัดได้ */}
+        {/* พิมพ์เร็ว: พิมพ์หลายบรรทัดได้ */}
         <form onSubmit={handleQuickSubmit} className="bg-canvas-night text-white rounded-card p-4 mb-4">
           <label htmlFor="quick" className="flex items-center gap-2 text-sm font-semibold mb-2">
             <Zap size={16} className="text-primary" aria-hidden="true" /> พิมพ์เร็ว

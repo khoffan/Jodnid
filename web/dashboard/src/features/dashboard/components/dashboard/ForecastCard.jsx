@@ -1,6 +1,6 @@
 const baht = (value) => `฿${Math.round(value).toLocaleString()}`;
 
-// คาดยอดสิ้นเดือน — ตัวเลขชุดเดียวกับคำสั่ง "คาดการณ์" ใน LINE
+// คาดยอดสิ้นเดือน — ตัวเลขชุดเดียวกับ push คาดการณ์งบของ cron budget-forecast
 export const ForecastCard = ({ forecast }) => {
   if (!forecast || forecast.categories.length === 0) return null;
   const { total_projected, total_budget, categories } = forecast;

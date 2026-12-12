@@ -8,7 +8,7 @@ const HINT = {
   unsupported: "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน",
 };
 
-// ปุ่มเปิด/ปิด Web Push ในเมนู (แทนแจ้งเตือนผ่าน LINE)
+// ปุ่มเปิด/ปิด Web Push ในเมนู
 export const PushToggle = () => {
   const { status, busy, message, init, enable, disable, sendTest } = usePushStore();
 

@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import case, update
 from sqlmodel import Session, col, func, or_, select
 
 from model.db.billable import select_billable_items
@@ -76,8 +77,7 @@ class DBManagerTransactions:
                 )
                 budget = session.exec(budget_statement).first()
                 if budget:
-                    budget.current_spent = max(0.0, budget.current_spent - amount_to_reduce)
-                    session.add(budget)
+                    DBManagerTransactions._add_spent(session, budget.id, -amount_to_reduce)
 
             session.commit()
             return True
@@ -199,8 +199,7 @@ class DBManagerTransactions:
                 budget = session.exec(statement_b).first()
                 print(f"Budget before update: {budget}")
             if budget:
-                budget.current_spent += amount
-                session.add(budget)
+                DBManagerTransactions._add_spent(session, budget.id, amount)
                 processed_parent_ids.add(budget.id)
 
             total_amount += amount
@@ -305,8 +304,22 @@ class DBManagerTransactions:
             )
         ).first()
         if budget:
-            budget.current_spent = max(0.0, budget.current_spent + sign * tx.amount)
-            session.add(budget)
+            DBManagerTransactions._add_spent(session, budget.id, sign * tx.amount)
+
+    @staticmethod
+    def _add_spent(session: Session, budget_id: int, delta: float) -> None:
+        """บวก/ลบ `current_spent` ใน DB ตรงๆ (ไม่ต่ำกว่า 0)
+
+        ห้ามอ่านค่ามาบวกใน Python แล้วเขียนกลับ — route เป็น def รันขนานใน threadpool
+        บันทึกพร้อมกันสองคำขอจะเขียนทับกันจนยอดหาย (lost update)
+        """
+        new_spent = UserBudget.current_spent + delta
+        session.execute(
+            update(UserBudget)
+            .where(UserBudget.id == budget_id)
+            .values(current_spent=case((new_spent < 0, 0.0), else_=new_spent))
+            .execution_options(synchronize_session=False)
+        )
 
     @staticmethod
     def _transaction_view(tx: Transactions, category: Optional[Categories]) -> Dict[str, Any]:

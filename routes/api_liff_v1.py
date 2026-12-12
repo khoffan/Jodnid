@@ -274,7 +274,7 @@ class LiffApi:
             return DBManagerUsers.get_user_onboarding_status(db, line_user_id=user_id)
 
         @router.post("/web/transaction/add", status_code=status.HTTP_201_CREATED)
-        async def add_transaction(
+        def add_transaction(
             req: LineWebTransactionRequest,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),

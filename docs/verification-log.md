@@ -12,6 +12,21 @@
 
 ---
 
+## 2026-12-12 23:08 (+07) — `add_transaction` เป็น `def` + logger/งบปลอดภัยเมื่อรันขนาน
+
+- `POST /api/web/transaction/add` เคยเป็น `async def` แต่เรียก DB แบบ sync → บล็อก event loop ทั้ง server
+  ระหว่างบันทึก เปลี่ยนเป็น `def` แล้วเจอบั๊กเดิมที่ถูกบังไว้สองตัว:
+  - logger ตัวเดียวของทั้งแอปถือ Session เดียว → คำขอพร้อมกันได้ 500
+    (`InvalidRequestError: This session is provisioning a new connection`) → `JodNidLogger` เปิด Session ใหม่ทุกครั้งที่เขียน
+  - `current_spent` อ่านมาบวกใน Python แล้วเขียนกลับ → ยิงพร้อมกันแล้วยอดงบหาย 16 บาทใน 25 ชุด →
+    `_add_spent()` สั่ง `UPDATE ... SET current_spent = current_spent + :delta` (clamp ที่ 0) ใช้ทั้งบันทึก/undo/แก้/ลบ
+- `python scripts/verify_pipeline.py` → **53/53**
+- bench ในเครื่อง (uvicorn + Postgres localhost, cookie session จริง, add แล้ว undo ทุกชุด) 3 รอบ × 25 ชุด
+  รวมยิงพร้อมกัน 10 คำขอ: ไม่มี error ใน log, `current_spent` ก่อน/หลัง = 3372.72 เท่าเดิม;
+  add 1 รายการ median 15–29 ms
+
+---
+
 ## 2026-12-11 (+07) — `hotfix/add-transaction-temp-id`: บันทึกรายการบนเว็บพัง (หลัง 7b)
 
 - อาการบน production: `POST /api/web/transaction/add` → `TypeError: confirm_and_save_transaction() got an

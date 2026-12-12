@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from core.config_settings import settings
 from helper.logger import JodNidLogger
-from model.models import create_db_and_tables, get_session
+from model.models import create_db_and_tables
 from routes.api_administrator_v1 import AdministratorAPIs
 from routes.api_cron_v1 import CronAPis
 from routes.api_liff_v1 import LiffApi
@@ -31,8 +31,7 @@ app.add_middleware(
 )
 
 
-db_session = next(get_session())
-logger = JodNidLogger(db=db_session)
+logger = JodNidLogger()
 
 liff_api = LiffApi(logger=logger)
 cron_apis = CronAPis(logger=logger)

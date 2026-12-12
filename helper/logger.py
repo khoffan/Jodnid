@@ -3,12 +3,13 @@ import traceback
 from sqlmodel import Session
 
 from core.config_settings import settings
-from model.models import SystemLog
+from model.models import SystemLog, engine
 
 
 class JodNidLogger:
-    def __init__(self, db: Session):
-        self.db = db
+    # เปิด Session ใหม่ทุกครั้งที่เขียน — logger ตัวเดียวถูกใช้ร่วมทุก request/thread
+    # (Session ตัวเดียวใช้พร้อมกันหลาย thread ไม่ได้ → IllegalStateChangeError)
+    def __init__(self):
         self.env = "Dev" if settings.TEST_MODE else "Prod"
 
     def _write_log(self, level: str, module: str, message: str, **kwargs):
@@ -28,10 +29,10 @@ class JodNidLogger:
         )
 
         try:
-            self.db.add(log_entry)
-            self.db.commit()
+            with Session(engine) as db:
+                db.add(log_entry)
+                db.commit()
         except Exception as e:
-            self.db.rollback()
             print(f"🚨 Log Saving Failed: {e}")
 
     # วิธีเรียกใช้แบบสั้นๆ

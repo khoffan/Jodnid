@@ -17,6 +17,11 @@ const localDate = (offsetDays = 0) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+// ถาม backend ว่า AI จัดหมวดเสร็จหรือยัง ทุก 3 วินาที ไม่เกิน 60 วินาที แล้วโชว์ผลเด่นไว้ 4 วินาที
+const AI_POLL_MS = 3000;
+const AI_GIVE_UP_MS = 60000;
+const AI_FRESH_MS = 4000;
+
 // จอสัมผัสไม่มี Shift+Enter → ให้ Enter ขึ้นบรรทัดใหม่ แล้วกดปุ่มบันทึกแทน
 const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -125,6 +130,49 @@ export default function AddTransactionPage() {
     return () => clearTimeout(toastTimer.current);
   }, []);
 
+  // ชุดที่ยังรอ AI — เป็น string ให้ effect เริ่มใหม่เฉพาะตอนชุดเปลี่ยน ไม่ใช่ทุก render
+  const pendingBatches = [
+    ...new Set(justSaved.filter((i) => i.ai === "pending").map((i) => i.batch)),
+  ].join(",");
+
+  useEffect(() => {
+    if (!pendingBatches) return;
+    const poll = async () => {
+      const results = await Promise.all(
+        pendingBatches.split(",").map((batch) =>
+          api
+            .get(`/api/web/transaction/batch`, { params: { undo_token: batch } })
+            .then((res) => ({ batch, items: res.data.items }))
+            .catch(() => ({ batch, items: [] })), // เน็ตสะดุดรอบเดียว ถามใหม่รอบหน้า
+        ),
+      );
+      const now = Date.now();
+      setJustSaved((prev) =>
+        prev.map((i) => {
+          if (i.ai !== "pending") return i;
+          const found = results
+            .find((r) => r.batch === i.batch)
+            ?.items.find((t) => t.item_name === i.note && t.category_name !== "อื่นๆ");
+          if (found) return { ...i, ai: "fresh", category: found.category_name };
+          return now - i.savedAt > AI_GIVE_UP_MS ? { ...i, ai: "failed" } : i;
+        }),
+      );
+    };
+    const timer = setInterval(poll, AI_POLL_MS);
+    return () => clearInterval(timer);
+  }, [pendingBatches]);
+
+  // แยก effect: ถ้าผูกกับ poll ตัวจับเวลาจะถูกล้างตอนชุดสุดท้ายจัดเสร็จ แล้วแถวเขียวค้าง
+  const hasFresh = justSaved.some((i) => i.ai === "fresh");
+  useEffect(() => {
+    if (!hasFresh) return;
+    const t = setTimeout(
+      () => setJustSaved((prev) => prev.map((i) => (i.ai === "fresh" ? { ...i, ai: undefined } : i))),
+      AI_FRESH_MS,
+    );
+    return () => clearTimeout(t);
+  }, [hasFresh]);
+
   const guessCategory = (name) => history[name.trim().toLowerCase()];
 
   const handleScan = useCallback(async (file) => {
@@ -185,7 +233,13 @@ export default function AddTransactionPage() {
     }
     setJustSaved((prev) =>
       [
-        ...items.map((i) => ({ ...i, batch: result.undoToken })),
+        ...items.map((i) => ({
+          ...i,
+          batch: result.undoToken,
+          // ai: "pending" → "fresh" (เพิ่งจัดเสร็จ) → undefined (ปกติ) / "failed" (เกินเวลายังเป็น อื่นๆ)
+          ai: i.auto_category ? "pending" : undefined,
+          savedAt: Date.now(),
+        })),
         ...prev,
       ].slice(0, 5),
     );
@@ -466,12 +520,36 @@ export default function AddTransactionPage() {
             <h2 id="recent-h" className="text-sm font-bold text-ink-mute mb-2">เพิ่งจด</h2>
             <ul className="bg-white border border-hairline rounded-panel px-4 divide-y divide-hairline">
               {justSaved.map((i, idx) => (
-                <li key={`${i.batch}-${idx}`} className="flex items-center gap-3 py-3.5">
+                <li
+                  key={`${i.batch}-${idx}`}
+                  className={`flex items-center gap-3 py-3.5 transition-colors ${
+                    i.ai === "fresh" ? "bg-primary-soft -mx-4 px-4" : ""
+                  }`}
+                >
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold truncate">{i.note}</p>
-                    {i.auto_category ? (
+                    {i.ai === "pending" ? (
                       <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 rounded-full px-2.5 py-0.5">
-                        🤖 AI จัดหมวดให้ภายหลัง
+                        <span className="size-1.5 rounded-full bg-amber-600 animate-pulse" aria-hidden="true" />
+                        🤖 AI กำลังจัดหมวด...
+                      </p>
+                    ) : i.ai === "fresh" ? (
+                      <p
+                        role="status"
+                        className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-primary-ink bg-white border border-primary-soft-strong rounded-full px-2.5 py-0.5"
+                      >
+                        ✨ AI จัดเป็น {iconOf(i.category)} {i.category}
+                      </p>
+                    ) : i.ai === "failed" ? (
+                      <p className="text-xs text-ink-mute mt-0.5">
+                        🏷️ อื่นๆ · AI ไม่แน่ใจ{" "}
+                        <button
+                          type="button"
+                          onClick={() => navigate("/")}
+                          className="min-h-11 -my-3 px-1 font-bold text-primary-ink"
+                        >
+                          แก้หมวด
+                        </button>
                       </p>
                     ) : (
                       <p className="text-xs text-ink-mute mt-0.5">

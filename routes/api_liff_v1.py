@@ -518,6 +518,16 @@ class LiffApi:
                 )
             return {"success": True}
 
+        @router.get("/web/transaction/batch")
+        def get_batch_categories(
+            undo_token: str = Query(min_length=1, max_length=64),
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            """หมวดล่าสุดของชุดที่เพิ่งบันทึก — หน้าจดรายการใช้ดูว่า AI จัดหมวดเสร็จหรือยัง"""
+            items = DBManagerTransactions.get_batch_categories(db, user["sub"], undo_token)
+            return {"success": True, "items": items}
+
         @router.get("/web/transactions")
         def get_transaction_web(
             month: int | None = Query(default=None, ge=1, le=12),

@@ -247,6 +247,25 @@ class DBManagerTransactions:
         session.commit()
         return moved
 
+    @staticmethod
+    def get_batch_categories(
+        session: Session, user_id: str, undo_token: str
+    ) -> List[Dict[str, Any]]:
+        """หมวดปัจจุบันของรายการในชุดเดียวกัน — หน้าเว็บถามซ้ำเพื่ออัปเดต badge หลัง AI จัดหมวดเสร็จ"""
+        rows = session.exec(
+            select(Transactions, Categories)
+            .join(Categories, Transactions.category_id == Categories.id)
+            .where(Transactions.user_id == user_id, Transactions.undo_token == undo_token)
+        ).all()
+        return [
+            {
+                "item_name": tx.item_name,
+                "category_name": cat.name,
+                "category_icon": cat.icon or "🏷️",
+            }
+            for tx, cat in rows
+        ]
+
     # --- 3. จุดเข้าที่ route/รายการประจำเรียก (กันไม่ให้ exception หลุดไปถึงผู้ใช้) ---
     @staticmethod
     def confirm_and_save_transaction(

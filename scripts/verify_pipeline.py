@@ -394,8 +394,10 @@ def _():
     return f"ป้องกันครบ {len(routes)} route"
 
 
-# route ของผู้ใช้ที่ตั้งใจให้เรียกได้โดยไม่มี session: login (แลก code เอง), logout (ลบ cookie)
+# route ของผู้ใช้ที่ตั้งใจให้เรียกได้โดยไม่มี session: login (แลก code เอง), logout (ลบ cookie),
+# health (บอกแค่ commit ที่รันอยู่)
 _LIFF_PUBLIC_ROUTES = {
+    "GET /api/health",
     "POST /api/user",
     "POST /api/user/logout",
     "POST /api/user/handoff/start",

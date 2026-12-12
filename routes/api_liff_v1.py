@@ -166,6 +166,12 @@ class LiffApi:
         router = self.router
         logger = self.logger
 
+        # เช็คว่า production รัน commit ไหน (deploy เสร็จหรือยัง) — ไม่แตะ DB ไม่ต้อง login
+        @router.get("/health")
+        def health():
+            commit = settings.RENDER_GIT_COMMIT
+            return {"status": "ok", "commit": commit[:7] if commit else "local"}
+
         @router.post("/user")
         def update_user_profile(
             req: LineLoginRequest, response: Response, db: Session = Depends(get_session)

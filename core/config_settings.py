@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     VAPID_PUBLIC_KEY: Optional[str] = None
     VAPID_PRIVATE_KEY: Optional[str] = None
     VAPID_SUBJECT: str = "mailto:admin@jodnid.app"
+    # Render ใส่ให้เองทุก deploy (hash ของ commit ที่รันอยู่) — local ไม่มี = None
+    RENDER_GIT_COMMIT: Optional[str] = None
 
     # ตั้งค่าการโหลดไฟล์ .env
     # extra="ignore": .env เก่าที่ยังมีค่าของ bot (LINE_CHANNEL_ACCESS_TOKEN ฯลฯ) ไม่ทำให้แอปตายตอน startup

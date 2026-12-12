@@ -12,6 +12,13 @@
 
 ---
 
+## 2026-12-13 (+07) — `GET /api/health` บอก commit ที่ production รันอยู่
+
+- คืน `{"status": "ok", "commit": <7 ตัวแรกของ RENDER_GIT_COMMIT>}` (local ไม่มี env = `"local"`) ไม่แตะ DB
+  ไม่ต้อง login → เพิ่มใน `_LIFF_PUBLIC_ROUTES`
+- TestClient: `200 {'status': 'ok', 'commit': 'local'}`; ตั้ง env แล้ว `Settings()` อ่านได้ `082260b`
+- `verify_pipeline.py` → **53/53**
+
 ## 2026-12-13 (+07) — badge AI ใน "เพิ่งจด" อัปเดตเมื่อจัดหมวดเสร็จ
 
 - เพิ่ม `GET /api/web/transaction/batch?undo_token=` (`get_current_user`) → `get_batch_categories()`

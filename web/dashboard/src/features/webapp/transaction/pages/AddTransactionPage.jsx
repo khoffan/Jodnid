@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Camera, Loader2, Zap } from "lucide-react";
+import { Camera, ChevronDown, ImageIcon, Loader2, ScanLine, Share2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
 import { parseQuickLines } from "../quickEntry";
@@ -52,6 +52,11 @@ export default function AddTransactionPage() {
   const [categories, setCategories] = useState([]);
   // ชื่อรายการ (ตัวเล็ก) → หมวดที่ใช้ล่าสุด จากประวัติเดือนนี้
   const [history, setHistory] = useState({});
+  // ชิปจดซ้ำ: ชื่อที่จดล่าสุดไม่ซ้ำกัน พร้อมยอด/หมวดครั้งล่าสุด
+  const [recent, setRecent] = useState([]);
+  // รายการที่จดในหน้านี้ (ใหม่ → เก่า) — batch = undo_token ใช้ลบออกตอนเลิกทำ
+  const [justSaved, setJustSaved] = useState([]);
+  const [showForm, setShowForm] = useState(false);
 
   const [quickText, setQuickText] = useState("");
   const [amount, setAmount] = useState("");
@@ -89,8 +94,11 @@ export default function AddTransactionPage() {
         ]);
         const usage = {};
         const byName = {};
+        const latest = new Map();
         for (const tx of txs) {
           usage[tx.category_name] = (usage[tx.category_name] || 0) + 1;
+          const key = tx.item_name.toLowerCase();
+          if (latest.size < 4 && !latest.has(key)) latest.set(key, tx);
           // รายการเรียงใหม่ → เก่า จึงเก็บหมวดครั้งแรกที่เจอ (= ใช้ล่าสุด)
           // ข้าม "อื่นๆ" — อาจเป็นรายการที่ AI ยังจัดหมวดไม่เสร็จ ให้ถาม AI ใหม่ดีกว่าล็อกไว้ที่ "อื่นๆ"
           if (tx.category_name !== "อื่นๆ") byName[tx.item_name.toLowerCase()] ??= tx.category_name;
@@ -100,6 +108,14 @@ export default function AddTransactionPage() {
         setCategories(sorted);
         setCategory(sorted[0]?.name || "");
         setHistory(byName);
+        setRecent(
+          [...latest.values()].map((tx) => ({
+            note: tx.item_name,
+            amount: tx.amount,
+            type: tx.transaction_type,
+            category: tx.category_name,
+          })),
+        );
       } catch (e) {
         console.error("Error loading add page:", e);
         setPageError("ไม่สามารถดึงหมวดหมู่ได้ กรุณารีเฟรชหน้านี้");
@@ -167,6 +183,12 @@ export default function AddTransactionPage() {
       toastTimer.current = setTimeout(() => setToast(null), 6000);
       return true;
     }
+    setJustSaved((prev) =>
+      [
+        ...items.map((i) => ({ ...i, batch: result.undoToken })),
+        ...prev,
+      ].slice(0, 5),
+    );
     const over = result.overBudget.length > 0 ? ` · ⚠️ งบเกินแล้ว! ${result.overBudget.join(", ")}` : "";
     const auto = items.some((i) => i.auto_category) ? " · 🤖 AI กำลังจัดหมวดให้" : "";
     setToast({ text: `✅ บันทึก ${label} แล้ว${over}${auto}`, undoToken: result.undoToken });
@@ -178,6 +200,7 @@ export default function AddTransactionPage() {
     const { undoToken } = toast;
     setToast(null);
     const result = await undoTransaction(undoToken);
+    if (result.success) setJustSaved((prev) => prev.filter((i) => i.batch !== undoToken));
     setPageError(result.success ? "" : result.error);
     if (result.success) {
       setToast({ text: "↩️ เลิกทำแล้ว คืนงบให้เรียบร้อย" });
@@ -236,6 +259,18 @@ export default function AddTransactionPage() {
     if (await save(items, label, {}, "quick")) setQuickText("");
   };
 
+  const handleRepeat = (r) => {
+    if (isLoading) return;
+    save(
+      [{ amount: r.amount, note: r.note, type: r.type, category: r.category, date: localDate(0) }],
+      `"${r.note}"`,
+      {},
+      "quick",
+    );
+  };
+
+  const iconOf = (name) => categories.find((c) => c.name === name)?.icon || "🏷️";
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {
@@ -262,36 +297,81 @@ export default function AddTransactionPage() {
   return (
     <div className="min-h-screen text-ink">
       <main className="px-4 sm:px-7 py-6 sm:py-7 pb-32 max-w-2xl">
-        <h1 className="text-2xl font-bold tracking-tight mb-5">จดรายการ</h1>
+        <div className="flex justify-between items-baseline mb-5">
+          <h1 className="text-2xl font-extrabold tracking-tight">จดรายการ</h1>
+          <span className="text-sm text-ink-mute">
+            วันนี้ · {new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short" })}
+          </span>
+        </div>
 
         <InstallHint />
 
-        {/* สแกนสลิป/ใบเสร็จ — ไม่ใส่ capture เพื่อให้เลือกได้ทั้งกล้องและแกลเลอรี */}
-        <label
-          className={`flex items-center justify-center gap-2 min-h-12 mb-4 rounded-card border-2 border-dashed border-primary-soft-strong bg-white text-primary-ink font-semibold text-sm cursor-pointer focus-within:ring-2 focus-within:ring-primary ${
-            scanning ? "opacity-60 pointer-events-none" : ""
+        {/* สแกนสลิป/ใบเสร็จ — ปุ่มกล้อง (capture) แยกจากปุ่มเลือกรูป; จดไปแล้วย่อเหลือแค่ปุ่ม */}
+        <section
+          aria-labelledby="scan-h"
+          className={`mb-4 ${scanning ? "opacity-60 pointer-events-none" : ""} ${
+            justSaved.length > 0 ? "" : "bg-canvas-night text-white rounded-panel p-5 space-y-4"
           }`}
         >
-          {scanning ? (
-            <>
-              <Loader2 size={18} className="animate-spin" aria-hidden="true" /> กำลังอ่านรูป...
-            </>
-          ) : (
-            <>
-              <Camera size={18} aria-hidden="true" /> สแกนสลิป / ใบเสร็จ
-            </>
+          {justSaved.length === 0 && (
+            <div className="flex gap-3.5 items-center">
+              <div className="size-14 shrink-0 rounded-panel bg-primary text-on-primary flex items-center justify-center">
+                <ScanLine size={28} aria-hidden="true" />
+              </div>
+              <div>
+                <h2 id="scan-h" className="text-xl font-extrabold">สแกนสลิป / ใบเสร็จ</h2>
+                <p className="text-sm text-hairline-strong mt-1 leading-relaxed">
+                  ถ่ายหรือเลือกรูป AI แยกรายการ ยอด และหมวดให้ ตรวจก่อนบันทึก
+                </p>
+              </div>
+            </div>
           )}
-          <input
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            disabled={scanning}
-            onChange={(e) => {
-              handleScan(e.target.files[0]);
-              e.target.value = ""; // เลือกรูปเดิมซ้ำได้
-            }}
-          />
-        </label>
+          {justSaved.length > 0 && <h2 id="scan-h" className="sr-only">สแกนสลิป / ใบเสร็จ</h2>}
+          <div className="grid grid-cols-2 gap-2.5">
+            {[
+              { label: scanning ? "กำลังอ่านรูป..." : "ถ่ายรูป", capture: "environment" },
+              { label: "เลือกจากรูป" },
+            ].map((b, idx) => (
+              <label
+                key={b.label}
+                className={`min-h-13 rounded-card font-bold text-[15px] flex items-center justify-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-primary ${
+                  idx === 0
+                    ? justSaved.length > 0
+                      ? "bg-canvas-night text-white"
+                      : "bg-primary text-on-primary"
+                    : justSaved.length > 0
+                      ? "bg-white border border-hairline text-ink"
+                      : "border border-ink-mute text-white"
+                }`}
+              >
+                {idx === 0 && scanning ? (
+                  <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                ) : idx === 0 ? (
+                  <Camera size={20} aria-hidden="true" className={justSaved.length > 0 ? "text-primary" : ""} />
+                ) : (
+                  <ImageIcon size={20} aria-hidden="true" />
+                )}
+                {b.label}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture={b.capture}
+                  className="sr-only"
+                  disabled={scanning}
+                  onChange={(e) => {
+                    handleScan(e.target.files[0]);
+                    e.target.value = ""; // เลือกรูปเดิมซ้ำได้
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          {justSaved.length === 0 && (
+            <p className="text-xs text-ink-faint flex items-center gap-1.5">
+              <Share2 size={14} aria-hidden="true" /> แชร์สลิปจากแอปธนาคารเข้า JodNid ได้เลย
+            </p>
+          )}
+        </section>
         {scan && (
           <ScanReview
             key={scan.attachment_id}
@@ -312,14 +392,17 @@ export default function AddTransactionPage() {
         )}
 
         {/* พิมพ์เร็ว: พิมพ์หลายบรรทัดได้ */}
-        <form onSubmit={handleQuickSubmit} className="bg-canvas-night text-white rounded-card p-4 mb-4">
-          <label htmlFor="quick" className="flex items-center gap-2 text-sm font-semibold mb-2">
-            <Zap size={16} className="text-primary" aria-hidden="true" /> พิมพ์เร็ว
+        <form
+          onSubmit={handleQuickSubmit}
+          className="bg-white border border-hairline rounded-panel p-5 mb-4 space-y-3"
+        >
+          <label htmlFor="quick" className="flex items-center gap-2 font-extrabold">
+            <Zap size={18} className="text-primary-ink" aria-hidden="true" /> พิมพ์เร็ว
           </label>
-          <div className="flex gap-2 items-end">
+          <div className="border-2 border-primary rounded-card overflow-hidden">
             <textarea
               id="quick"
-              rows={1}
+              rows={justSaved.length > 0 ? 1 : 2}
               value={quickText}
               onChange={(e) => setQuickText(e.target.value)}
               onKeyDown={(e) => {
@@ -329,31 +412,100 @@ export default function AddTransactionPage() {
                   handleQuickSubmit();
                 }
               }}
-              placeholder="ค่าข้าว 60"
+              placeholder={justSaved.length > 0 ? "จดรายการถัดไป..." : "ค่าข้าว 60"}
               enterKeyHint={isTouch ? "enter" : "send"}
-              className="flex-1 min-h-11 px-3 py-2.5 rounded-control bg-white/10 text-base placeholder:text-ink-faint outline-none focus:ring-2 focus:ring-primary resize-none field-sizing-content max-h-40"
+              className="block w-full px-3.5 py-3 text-xl font-semibold placeholder:text-ink-faint outline-none resize-none field-sizing-content min-h-14 max-h-40"
             />
-            <button
-              type="submit"
-              disabled={isLoading || !quickText.trim()}
-              className="min-h-11 px-4 rounded-control bg-primary text-on-primary font-bold text-sm disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap"
-            >
-              {busy?.source === "quick" ? (
-                <>
-                  <Loader2 className="animate-spin" size={16} aria-hidden="true" /> {busy.short}
-                </>
-              ) : (
-                "บันทึก"
-              )}
-            </button>
+            <div className="flex justify-between items-center gap-2 pl-3.5 pr-2 py-2 bg-primary-soft">
+              <span className="text-xs text-ink-mute">
+                {isTouch ? "กดบันทึกได้เลย" : "Enter บันทึกทันที · Shift+Enter ขึ้นบรรทัดใหม่"}
+              </span>
+              <button
+                type="submit"
+                disabled={isLoading || !quickText.trim()}
+                className="min-h-11 px-5 rounded-control bg-primary text-on-primary font-bold text-[15px] disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {busy?.source === "quick" ? (
+                  <>
+                    <Loader2 className="animate-spin" size={16} aria-hidden="true" /> {busy.short}
+                  </>
+                ) : (
+                  "บันทึก"
+                )}
+              </button>
+            </div>
           </div>
-          <p className="text-xs text-ink-faint mt-2">
-            หลายรายการ: พิมพ์ต่อกัน "ข้าว 60 น้ำ 15" หรือขึ้นบรรทัดใหม่{isTouch ? "" : " (Shift+Enter)"} · รายรับ: ขึ้นต้นด้วย + เช่น "+25000 เงินเดือน"
-          </p>
+          {recent.length > 0 && justSaved.length === 0 && (
+            <>
+              <p id="repeat-label" className="text-xs font-semibold text-ink-mute">แตะเพื่อจดซ้ำ</p>
+              <div role="group" aria-labelledby="repeat-label" className="flex flex-wrap gap-2">
+                {recent.map((r) => (
+                  <button
+                    key={r.note}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handleRepeat(r)}
+                    className="min-h-11 px-3.5 rounded-full border border-hairline bg-canvas-soft text-sm text-ink-secondary hover:bg-primary-soft disabled:opacity-50"
+                  >
+                    {r.type === "income" ? "+" : ""}
+                    {r.note} {r.amount.toLocaleString("th-TH")}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {justSaved.length === 0 && (
+            <p className="text-xs text-ink-mute leading-relaxed">
+              หลายรายการ: "ข้าว 60 น้ำ 15" หรือขึ้นบรรทัดใหม่ · รายรับขึ้นต้นด้วย + เช่น "+25000 เงินเดือน"
+            </p>
+          )}
         </form>
 
-        {/* ฟอร์มปกติ: จำนวน → ชื่อ → บันทึก ที่เหลือเดา/ใช้ค่าเดิมให้ */}
-        <form onSubmit={handleFormSubmit} className="bg-white p-5 sm:p-6 rounded-card space-y-5">
+        {justSaved.length > 0 && (
+          <section aria-labelledby="recent-h" className="mb-4">
+            <h2 id="recent-h" className="text-sm font-bold text-ink-mute mb-2">เพิ่งจด</h2>
+            <ul className="bg-white border border-hairline rounded-panel px-4 divide-y divide-hairline">
+              {justSaved.map((i, idx) => (
+                <li key={`${i.batch}-${idx}`} className="flex items-center gap-3 py-3.5">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold truncate">{i.note}</p>
+                    {i.auto_category ? (
+                      <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 rounded-full px-2.5 py-0.5">
+                        🤖 AI จัดหมวดให้ภายหลัง
+                      </p>
+                    ) : (
+                      <p className="text-xs text-ink-mute mt-0.5">
+                        {iconOf(i.category)} {i.category}
+                      </p>
+                    )}
+                  </div>
+                  <span className={`font-bold ${i.type === "income" ? "text-primary-ink" : ""}`}>
+                    {i.type === "income" ? "+" : ""}
+                    {money(i.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* ฟอร์มละเอียด: พับไว้ — ทางหลักคือสแกนกับพิมพ์เร็ว */}
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          aria-expanded={showForm}
+          aria-controls="detail-form"
+          className="w-full min-h-11 px-1 flex justify-between items-center text-sm font-semibold text-ink-secondary border-b border-hairline"
+        >
+          กรอกเองแบบละเอียด (เลือกหมวด / วันที่)
+          <ChevronDown
+            size={18}
+            aria-hidden="true"
+            className={`text-ink-mute transition ${showForm ? "rotate-180" : ""}`}
+          />
+        </button>
+        {showForm && (
+        <form id="detail-form" onSubmit={handleFormSubmit} className="bg-white p-5 sm:p-6 rounded-card space-y-5 mt-3">
           <div>
             <label htmlFor="amount" className="block text-sm font-semibold text-ink-mute mb-1">
               จำนวนเงิน (บาท)
@@ -488,6 +640,7 @@ export default function AddTransactionPage() {
             )}
           </button>
         </form>
+        )}
 
         <button
           type="button"

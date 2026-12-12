@@ -86,6 +86,47 @@ def extract_transactions(
         return None
 
 
+def classify_categories(
+    api_key: str, item_names: List[str], user_id: str, session: Session
+) -> List[str] | None:
+    """เลือกหมวดให้ชื่อรายการรายจ่ายที่บันทึกไปแล้ว (ช่องพิมพ์เร็ว จัดหมวดเบื้องหลัง)
+
+    prompt สั้นกว่า `extract_transactions` เพราะไม่ต้องแยกยอด/VAT/ส่วนลด — คืนหมวดเรียงตามลำดับชื่อ
+    หรือ None ถ้าเรียกไม่สำเร็จ / จำนวนไม่ตรง (ผู้เรียกปล่อยรายการไว้ที่ "อื่นๆ")
+    """
+    available_categories_str = Utilities.generate_system_prompt_categories(
+        session=session, user_id=user_id
+    )
+    system_prompt = (
+        "เลือกหมวดหมู่ให้ชื่อรายการรายจ่ายแต่ละรายการ จากรายการด้านล่างนี้เท่านั้น "
+        "สะกดให้ตรงทุกตัวอักษร ห้ามคิดหมวดใหม่:\n"
+        f"{available_categories_str}\n"
+        "- 'อื่นๆ' (ใช้เมื่อไม่ตรงกับหมวดใดด้านบนเลยจริงๆ)\n\n"
+        "หมวดเฉพาะมาก่อนหมวดกว้าง เช่น 'อาหารแมว' เข้าหมวดสัตว์เลี้ยงถ้ามี "
+        "ของกินทั่วไปของคน เช่น ข้าว กาแฟ ชาบู เข้า 'อาหารและเครื่องดื่ม'\n"
+        'ตอบเป็น JSON {"categories": [...]} เรียงตามลำดับรายการที่ได้รับ จำนวนเท่ากันพอดี'
+    )
+    try:
+        client = OpenAI(api_key=api_key, base_url="https://api.opentyphoon.ai/v1")
+        response = client.chat.completions.create(
+            model="typhoon-v2.5-30b-a3b-instruct",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(item_names, ensure_ascii=False)},
+            ],
+            temperature=0.1,
+            max_tokens=500,
+            response_format={"type": "json_object"},
+        )
+        categories = json.loads(response.choices[0].message.content).get("categories")
+        if not isinstance(categories, list) or len(categories) != len(item_names):
+            return None
+        return [str(c) for c in categories]
+    except Exception as e:
+        print(f"Error classifying categories: {e}")
+        return None
+
+
 def generate_monthly_insight(api_key: str, stats: Dict[str, Any]) -> str | None:
     """
     ให้ LLM เรียบเรียงคำแนะนำสั้นๆ จากตัวเลขสรุปของเดือน (`DBManagerForecast.get_month_insight_stats`)

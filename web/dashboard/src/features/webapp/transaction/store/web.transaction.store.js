@@ -98,14 +98,15 @@ export const useWebTransaction = create((set) => ({
     }
   },
 
-  // อ่านสลิป/ใบเสร็จจากรูป (ยังไม่บันทึกรายการ)
-  scanReceipt: async (file) => {
+  // อ่านสลิป/ใบเสร็จจากรูป (ยังไม่บันทึกรายการ) — onUploadProgress(0..1) ให้หน้าเว็บบอกสถานะการส่งรูป
+  scanReceipt: async (file, onUploadProgress) => {
     const form = new FormData();
     form.append("file", file);
     try {
       // instance ตั้ง Content-Type เป็น JSON ไว้ ต้อง override ไม่งั้น axios แปลง FormData เป็น JSON
       const res = await api.post("/api/web/transaction/scan", form, {
         headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (e) => onUploadProgress?.(e.total ? e.loaded / e.total : 0),
       });
       return { success: true, scan: res.data };
     } catch (error) {

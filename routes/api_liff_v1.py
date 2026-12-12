@@ -1,12 +1,12 @@
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from ai.ocr import extract_text_from_image
-from ai.text_nlp import extract_transactions
+from ai.text_nlp import classify_categories, extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
 from helper.notify import send_web_push
@@ -32,7 +32,7 @@ from model.db import (
     select_billable_items,
 )
 from model.db.users import HANDOFF_PREFIX, WEB_SESSION_DAYS
-from model.models import get_session
+from model.models import engine, get_session
 
 
 class LineLoginRequest(BaseModel):
@@ -130,6 +130,31 @@ def ensure_feature(key: str | None = None) -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="🛠️ ฟีเจอร์นี้ปิดปรับปรุงชั่วคราว จดด้วยการกรอกเองได้ตามปกติ",
         )
+
+
+def _item_name(item: dict) -> str | None:
+    # ลำดับเดียวกับที่ save_transaction ใช้ตั้ง item_name
+    return item.get("item") or item.get("receiver") or item.get("note")
+
+
+def _auto_categorize(
+    logger: JodNidLogger, user_id: str, undo_token: str, item_names: list[str]
+) -> None:
+    """งานเบื้องหลังหลัง /web/transaction/add — ให้ AI เลือกหมวดแล้วย้ายรายการ + งบ"""
+    # รันหลังตอบ request แล้ว session ของ request ปิดไปแล้ว ต้องเปิดเอง
+    with Session(engine) as db:
+        categories = classify_categories(settings.TYPHOON_API_KEY, item_names, user_id, db)
+        if categories is None:
+            logger.error(module="web_autocategory", message="classify failed", user_id=user_id)
+            return
+        moved = DBManagerTransactions.recategorize_batch(
+            db, user_id, undo_token, dict(zip(item_names, categories))
+        )
+    logger.info(
+        module="web_autocategory",
+        message=f"จัดหมวด {moved}/{len(item_names)} รายการ",
+        user_id=user_id,
+    )
 
 
 class LiffApi:
@@ -276,6 +301,7 @@ class LiffApi:
         @router.post("/web/transaction/add", status_code=status.HTTP_201_CREATED)
         def add_transaction(
             req: LineWebTransactionRequest,
+            background_tasks: BackgroundTasks,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
@@ -303,6 +329,15 @@ class LiffApi:
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="ไม่สามารถบันทึกรายการได้",
+                )
+            # พิมพ์เร็ว: ชื่อที่ไม่เคยจดถูกบันทึกเป็น "อื่นๆ" ไปก่อน แล้วให้ AI จัดหมวดหลังตอบผู้ใช้แล้ว
+            # (Typhoon ตอบช้า 6–28 วินาที ไม่ให้ผู้ใช้นั่งรอ)
+            auto_names = list(
+                {_item_name(i) for i in req.items if i.get("auto_category") and _item_name(i)}
+            )
+            if auto_names:
+                background_tasks.add_task(
+                    _auto_categorize, logger, user_id, result["undo_token"], auto_names
                 )
             return {
                 "success": True,

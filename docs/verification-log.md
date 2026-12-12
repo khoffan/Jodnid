@@ -12,6 +12,21 @@
 
 ---
 
+## 2026-12-12 (+07) — พิมพ์เร็วบันทึกทันที ให้ AI จัดหมวดเบื้องหลัง + แถบสถานะตอนรอ
+
+- วัด Typhoon จริง (`extract_transactions`, "ค่าข้าว 110 ชาเย็น 35 ค่าน้ำ 38") 9 ครั้ง: 5.7–28 วินาที
+  ไม่มี retry (httpx log 200 ครั้งเดียวทุกรอบ) token เข้า 1351 ออก 163 → ช้าที่ตัว API ไม่ใช่ prompt
+- หน้าเว็บแยกยอดเองแล้วบันทึกทันที ชื่อใหม่เป็น "อื่นๆ" + `auto_category` → `/add` รัน `_auto_categorize`
+  ใน `BackgroundTasks` (`classify_categories` prompt สั้น → `recategorize_batch` ย้ายหมวด + งบผ่าน `_adjust_budget`
+  เฉพาะรายการที่ยังเป็น "อื่นๆ") — ย้ายการหาหมวดจากชื่อใน `save_transaction` ไปเป็น `_find_category()` ใช้ร่วม
+- `verify_pipeline.py` → **53/53**; dashboard `lint` + `build` ผ่าน
+- ทดสอบจริง (uvicorn + Postgres localhost + Typhoon จริง): `/add` ตอบ 280 ms, หลัง AI
+  ข้าวมันไก่ → อาหารและเครื่องดื่ม, ค่าแท็กซี่ → การเดินทาง, รายการที่ไม่ได้ขอ auto ยังเป็น "อื่นๆ";
+  เลิกทำก่อน AI ตอบ → ไม่มี error (log "จัดหมวด 0/1"); undo ครบแล้วงบรวมเท่าเดิม 76401.51
+- แถบสถานะ (`BusyStatus`): Playwright มือถือ 390px + API ปลอมหน่วงเวลา เห็นขั้นตอน/ตัวนับ/ข้อความรอนานครบ
+
+---
+
 ## 2026-12-12 (+07) — route `async def` ที่เรียก DB/IO แบบ sync → `def` ทั้งหมด
 
 - เปลี่ยน 12 ตัว: user (`/user`, `/user/onboarded`, `/user/onboarding-status`), `/dashboard`, `/overview/stats`,

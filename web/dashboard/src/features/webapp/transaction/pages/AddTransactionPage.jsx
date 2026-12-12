@@ -6,6 +6,7 @@ import { useWebTransaction } from "../store/web.transaction.store";
 import { parseQuickLines } from "../quickEntry";
 import { ScanReview } from "../components/ScanReview";
 import { InstallHint } from "../components/InstallHint";
+import { BusyStatus } from "../components/BusyStatus";
 import { takeSharedImage } from "../../../../common/lib/pwa";
 
 // วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
@@ -38,6 +39,8 @@ const toPayload = (item) => ({
   is_actual_item: true,
   priority: false,
   source_type: item.source_type || "web",
+  // backend ให้ AI จัดหมวดเบื้องหลังหลังบันทึก
+  auto_category: item.auto_category || undefined,
 });
 
 export default function AddTransactionPage() {
@@ -60,11 +63,17 @@ export default function AddTransactionPage() {
   const [date, setDate] = useState(() => localDate(0));
   const [showMore, setShowMore] = useState(false);
   const [errors, setErrors] = useState({});
-  const [isLoading, setIsLoading] = useState(false);
+  // งานที่กำลังรอ: { source: "quick" | "form" | "scan" | "review", text, short, startedAt }
+  // source บอกว่าปุ่มไหนแสดงสถานะ (ปุ่มอื่นแค่ถูกปิดไว้)
+  const [busy, setBusy] = useState(null);
+  const isLoading = busy !== null;
   const [pageError, setPageError] = useState("");
   const [toast, setToast] = useState(null); // { text, undoToken }
   const [scan, setScan] = useState(null); // ผลสแกนที่รอตรวจ
-  const [scanning, setScanning] = useState(false);
+  const scanning = busy?.source === "scan";
+  // เปลี่ยนขั้นแต่ไม่เริ่มนับเวลาใหม่ — ผู้ใช้รอทั้งหมดเท่านี้จริง
+  const step = (source, text, short) =>
+    setBusy((prev) => ({ source, text, short, startedAt: prev?.startedAt ?? Date.now() }));
 
   useEffect(() => {
     const load = async () => {
@@ -72,8 +81,9 @@ export default function AddTransactionPage() {
         const [catRes, txs] = await Promise.all([
           api.get(`/api/categories/parent`),
           // ประวัติใช้แค่เดาหมวด — ดึงไม่ได้ก็จดต่อได้
+          // ข้ามเดือน: ต้นเดือนประวัติเดือนนี้ยังว่าง ชื่อที่จดประจำจะถูกส่งให้ AI จัดหมวดทั้งที่รู้อยู่แล้ว
           api
-            .get(`/api/web/transactions`, { params: { limit: 200 } })
+            .get(`/api/web/transactions`, { params: { limit: 200, all_time: true } })
             .then((res) => res.data.data.items)
             .catch(() => []),
         ]);
@@ -82,7 +92,8 @@ export default function AddTransactionPage() {
         for (const tx of txs) {
           usage[tx.category_name] = (usage[tx.category_name] || 0) + 1;
           // รายการเรียงใหม่ → เก่า จึงเก็บหมวดครั้งแรกที่เจอ (= ใช้ล่าสุด)
-          byName[tx.item_name.toLowerCase()] ??= tx.category_name;
+          // ข้าม "อื่นๆ" — อาจเป็นรายการที่ AI ยังจัดหมวดไม่เสร็จ ให้ถาม AI ใหม่ดีกว่าล็อกไว้ที่ "อื่นๆ"
+          if (tx.category_name !== "อื่นๆ") byName[tx.item_name.toLowerCase()] ??= tx.category_name;
         }
         // หมวดที่ใช้บ่อยขึ้นก่อน
         const sorted = [...catRes.data].sort((a, b) => (usage[b.name] || 0) - (usage[a.name] || 0));
@@ -104,9 +115,17 @@ export default function AddTransactionPage() {
     if (!file) return;
     setPageError("");
     setScan(null);
-    setScanning(true);
-    const result = await scanReceipt(file);
-    setScanning(false);
+    setToast(null);
+    step("scan", "📤 กำลังส่งรูป...");
+    const result = await scanReceipt(file, (progress) =>
+      step(
+        "scan",
+        progress < 1
+          ? `📤 กำลังส่งรูป ${Math.round(progress * 100)}%`
+          : "🔍 กำลังอ่านรูปและแยกรายการ...",
+      ),
+    );
+    setBusy(null);
     if (!result.success) setPageError(result.error);
     else if (result.scan.items.length === 0) setPageError("ไม่พบรายการในรูปนี้");
     else setScan(result.scan);
@@ -122,20 +141,22 @@ export default function AddTransactionPage() {
       items.map((i) => ({ ...i, source_type: "web_image" })),
       `${items.length} รายการจากรูป`,
       { attachment_id: scan.attachment_id, discounts },
+      "review",
     );
     if (saved) setScan(null);
   };
 
-  const save = async (items, label, extra = {}) => {
+  const save = async (items, label, extra = {}, source = "form") => {
     setPageError("");
-    setIsLoading(true);
+    setToast(null);
+    step(source, `💾 กำลังบันทึก ${label}...`, "บันทึก");
     const result = await createTransaction({
       // ฟิลด์บังคับของ API (backend ไม่ได้ใช้คำนวณ)
       total: items.reduce((sum, i) => sum + i.amount, 0).toFixed(2),
       items: items.map(toPayload),
       ...extra,
     });
-    setIsLoading(false);
+    setBusy(null);
     if (!result.success) {
       setPageError(result.error);
       return false;
@@ -147,7 +168,8 @@ export default function AddTransactionPage() {
       return true;
     }
     const over = result.overBudget.length > 0 ? ` · ⚠️ งบเกินแล้ว! ${result.overBudget.join(", ")}` : "";
-    setToast({ text: `✅ บันทึก ${label} แล้ว${over}`, undoToken: result.undoToken });
+    const auto = items.some((i) => i.auto_category) ? " · 🤖 AI กำลังจัดหมวดให้" : "";
+    setToast({ text: `✅ บันทึก ${label} แล้ว${over}${auto}`, undoToken: result.undoToken });
     toastTimer.current = setTimeout(() => setToast(null), 6000);
     return true;
   };
@@ -170,18 +192,26 @@ export default function AddTransactionPage() {
     const lines = quickText.split("\n").map((l) => l.trim()).filter(Boolean);
     const expenseText = lines.filter((l) => !l.startsWith("+")).join("\n");
     const local = parseQuickLines(quickText);
-    const withGuess = (i) => ({ ...i, category: guessCategory(i.note) || "อื่นๆ", date: localDate(0) });
+    const withGuess = (i) => {
+      const guessed = guessCategory(i.note);
+      // รายจ่ายชื่อใหม่ → บันทึกเป็น "อื่นๆ" ไปก่อน แล้ว backend ให้ AI จัดหมวดเบื้องหลัง
+      // (Typhoon ตอบช้า 6–28 วินาที ไม่ให้ผู้ใช้นั่งรอ) — รายรับ AI ไม่รู้จัก ไม่ส่ง
+      return {
+        ...i,
+        category: guessed || "อื่นๆ",
+        date: localDate(0),
+        auto_category: !guessed && i.type === "expense",
+      };
+    };
 
     let items = null;
-    // ชื่อที่เคยจดทั้งหมด → ใช้ผลแยกในเครื่องเลย ไม่งั้นให้ LLM แยก + เลือกหมวด
+    // แยกในเครื่องได้ทุกบรรทัด → บันทึกเลย; มีบรรทัดอ่านไม่ออกค่อยรอ LLM แยกให้
     // LLM รู้จักแค่รายจ่าย → บรรทัด "+" (รายรับ) แยกในเครื่องเสมอ
-    const allKnown =
-      local.invalid.length === 0 &&
-      local.items.every((i) => i.type === "income" || guessCategory(i.note));
-    if (expenseText && !allKnown) {
-      setIsLoading(true);
+    const allParsed = local.invalid.length === 0 && local.items.length > 0;
+    if (expenseText && !allParsed) {
+      setToast(null);
+      step("quick", "🤖 กำลังแยกรายการและเลือกหมวด...", "วิเคราะห์");
       const ai = await parseQuickText(expenseText);
-      setIsLoading(false);
       const income = parseQuickLines(lines.filter((l) => l.startsWith("+")).join("\n"));
       if (ai.success && ai.items.length > 0 && income.invalid.length === 0) {
         items = [
@@ -189,7 +219,6 @@ export default function AddTransactionPage() {
           ...income.items.map(withGuess),
         ];
       }
-      // LLM ล่มแต่แยกในเครื่องได้ → บันทึกไปก่อน หมวดที่เดาไม่ได้เป็น "อื่นๆ"
     }
     if (!items) {
       if (local.invalid.length > 0 || local.items.length === 0) {
@@ -198,12 +227,13 @@ export default function AddTransactionPage() {
             ? `อ่านไม่ออก: "${local.invalid.join('", "')}" — พิมพ์แบบ "ค่าข้าว 60"`
             : 'พิมพ์แบบ "ค่าข้าว 60" ได้หลายบรรทัด',
         );
+        setBusy(null);
         return;
       }
       items = local.items.map(withGuess);
     }
     const label = items.length === 1 ? `"${items[0].note}"` : `${items.length} รายการ`;
-    if (await save(items, label)) setQuickText("");
+    if (await save(items, label, {}, "quick")) setQuickText("");
   };
 
   const handleFormSubmit = async (e) => {
@@ -268,7 +298,7 @@ export default function AddTransactionPage() {
             scan={scan}
             categories={categories}
             today={localDate(0)}
-            saving={isLoading}
+            saving={busy?.source === "review"}
             error={pageError}
             onSave={handleScanSave}
             onCancel={() => setScan(null)}
@@ -306,9 +336,15 @@ export default function AddTransactionPage() {
             <button
               type="submit"
               disabled={isLoading || !quickText.trim()}
-              className="min-h-11 px-4 rounded-control bg-primary text-on-primary font-bold text-sm disabled:opacity-50"
+              className="min-h-11 px-4 rounded-control bg-primary text-on-primary font-bold text-sm disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap"
             >
-              {isLoading ? <Loader2 className="animate-spin" size={18} aria-label="กำลังบันทึก" /> : "บันทึก"}
+              {busy?.source === "quick" ? (
+                <>
+                  <Loader2 className="animate-spin" size={16} aria-hidden="true" /> {busy.short}
+                </>
+              ) : (
+                "บันทึก"
+              )}
             </button>
           </div>
           <p className="text-xs text-ink-faint mt-2">
@@ -443,7 +479,13 @@ export default function AddTransactionPage() {
             disabled={isLoading}
             className="w-full min-h-12 bg-primary hover:bg-primary-deep text-on-primary rounded-card font-bold transition flex items-center justify-center text-base disabled:opacity-50"
           >
-            {isLoading ? <Loader2 className="animate-spin" size={20} aria-label="กำลังบันทึก" /> : "บันทึก"}
+            {busy?.source === "form" ? (
+              <>
+                <Loader2 className="animate-spin mr-2" size={20} aria-hidden="true" /> กำลัง{busy.short}...
+              </>
+            ) : (
+              "บันทึก"
+            )}
           </button>
         </form>
 
@@ -456,7 +498,8 @@ export default function AddTransactionPage() {
         </button>
       </main>
 
-      {toast && (
+      {busy && <BusyStatus text={busy.text} startedAt={busy.startedAt} />}
+      {!busy && toast && (
         <div
           role="status"
           className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card pl-4 pr-2 py-2 flex items-center justify-between gap-3 shadow-overlay text-sm w-[calc(100%-2rem)] max-w-sm"

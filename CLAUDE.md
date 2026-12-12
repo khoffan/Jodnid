@@ -71,7 +71,10 @@ npm run build && npm run lint
 
 **Flow หลัก** ทุกอย่างอยู่ใน [routes/api_liff_v1.py](routes/api_liff_v1.py) (`/api/...`) — ไม่บันทึกอะไร
 จนกว่าผู้ใช้กดบันทึกเอง:
-พิมพ์เร็ว `POST /api/web/transaction/parse` → `extract_transactions()` → `select_billable_items` คืนรายการให้แก้;
+พิมพ์เร็ว: หน้าเว็บแยกยอด/ชื่อเอง (`quickEntry.js`) แล้วบันทึกทันที ชื่อที่ไม่เคยจดเป็น "อื่นๆ" + ธง
+`auto_category` → `/add` ให้ AI จัดหมวดเบื้องหลัง (`classify_categories()` → `recategorize_batch()` ย้ายหมวด+งบ
+เฉพาะที่ยังเป็น "อื่นๆ") เพราะ Typhoon ตอบช้า 6–28 วินาที; บรรทัดที่แยกเองไม่ได้ค่อยรอ
+`POST /api/web/transaction/parse` → `extract_transactions()` → `select_billable_items`;
 สแกน `POST /api/web/transaction/scan` → `extract_text_from_image()` → `build_temp_edit_view()` (ยังไม่บันทึก
 แต่เก็บรูปเป็น `Attachments` ไว้ผูกตอนบันทึก); บันทึก `POST /api/web/transaction/add` →
 `confirm_and_save_transaction()` ตัดงบ + คืน `undo_token` ให้ปุ่มเลิกทำ

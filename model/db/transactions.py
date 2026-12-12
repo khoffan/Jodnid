@@ -133,34 +133,8 @@ class DBManagerTransactions:
 
         for item in billable_items:
 
-            # ล้างช่องว่างหัวท้ายที่ AI อาจจะแถมมา
-            raw_cat_name = str(item.get("category", "อื่นๆ")).strip()
-            # 🧹 STEP SPACES SPLIT NORMALIZATION
-            # ถ้า AI ส่งมาเป็น "🍔 อาหารและเครื่องดื่ม" การ split(" ") จะได้เป็น ["🍔", "อาหารและเครื่องดื่ม"]
-            parts = raw_cat_name.split(" ")
-            
-            if len(parts) > 1:
-                # ถ้ารูปแบบมีช่องว่างคั่น ให้ดึงคำสุดท้ายที่เป็นชื่อหมวดหมู่ดิบๆ มาใช้
-                clean_cat_name = parts[-1].strip()
-            else:
-                # ถ้าไม่มีช่องว่าง (ส่งมาแค่ชื่อปกติ) ก็ใช้ค่าเดิมได้เลย
-                clean_cat_name = raw_cat_name
-
-            # 🚨 Fallback กันเหนียวเผื่อตัดแล้วได้ค่าว่าง
-            if not clean_cat_name:
-                clean_cat_name = "อื่นๆ"
-
-            # 2. 🎯 ค้นหาตรงๆ ในตาราง Categories (สโคปเฉพาะ Global + Only User)
-            target_cat = session.exec(
-                select(Categories).where(
-                    Categories.name == clean_cat_name,
-                    or_(
-                        Categories.user_id.is_(None),  # หมวดหมู่ส่วนกลาง
-                        Categories.user_id == current_user_id,  # หรือหมวดหมู่ Custom ของผู้ใช้คนนี้
-                    ),
-                )
-            ).first()
-            print(f"Matching category for '{raw_cat_name}': {target_cat.name if target_cat else 'Not Found'}")
+            raw_cat_name = str(item.get("category", "อื่นๆ"))
+            target_cat = DBManagerTransactions._find_category(session, raw_cat_name, current_user_id)
             # 3. ถ้า AI ดื้อหรือหลุดพิมพ์หมวดหมู่นอกเหนือจากที่สั่ง ให้หลุดเข้า "อื่นๆ" ของระบบ
             if not target_cat:
                 target_cat = default_parent
@@ -229,6 +203,49 @@ class DBManagerTransactions:
             # False = ผลรวมไม่ตรงกับ grand_total ที่อ่านได้จากสลิป ควรให้ผู้ใช้ตรวจสอบ
             "total_matched": total_matched,
         }
+
+    @staticmethod
+    def _find_category(session: Session, raw_name: str, user_id: str) -> Optional[Categories]:
+        """หาหมวดจากชื่อที่ AI/หน้าเว็บส่งมา (ของส่วนกลาง + ของผู้ใช้คนนี้) — ไม่เจอคืน None"""
+        raw_name = raw_name.strip()
+        # AI ชอบส่ง "🍔 อาหารและเครื่องดื่ม" มา → เอาคำสุดท้ายหลังช่องว่างเป็นชื่อหมวด
+        clean_name = raw_name.split(" ")[-1].strip() or "อื่นๆ"
+        return session.exec(
+            select(Categories).where(
+                Categories.name == clean_name,
+                or_(Categories.user_id.is_(None), Categories.user_id == user_id),
+            )
+        ).first()
+
+    @staticmethod
+    def recategorize_batch(
+        session: Session, user_id: str, undo_token: str, categories: Dict[str, str]
+    ) -> int:
+        """ย้ายหมวดรายการในชุดที่บันทึกไปแล้ว (จัดหมวดเบื้องหลังของช่องพิมพ์เร็ว) คืนจำนวนที่ย้าย
+
+        แตะเฉพาะรายการที่ยังอยู่หมวด "อื่นๆ" — ถ้าผู้ใช้แก้หมวดเองหรือกดเลิกทำไปก่อน AI ตอบ จะไม่ทับ
+        ย้ายงบผ่าน `_adjust_budget` (คืนงบหมวดเดิม แล้วตัดหมวดใหม่)
+        """
+        rows = session.exec(
+            select(Transactions, Categories)
+            .join(Categories, Transactions.category_id == Categories.id)
+            .where(Transactions.user_id == user_id, Transactions.undo_token == undo_token)
+        ).all()
+        moved = 0
+        for tx, current in rows:
+            raw = categories.get(tx.item_name)
+            if raw is None or current.name != "อื่นๆ":
+                continue
+            target = DBManagerTransactions._find_category(session, raw, user_id)
+            if not target or target.id == tx.category_id:
+                continue
+            DBManagerTransactions._adjust_budget(session, tx, -1)
+            tx.category_id = target.id
+            DBManagerTransactions._adjust_budget(session, tx, +1)
+            session.add(tx)
+            moved += 1
+        session.commit()
+        return moved
 
     # --- 3. จุดเข้าที่ route/รายการประจำเรียก (กันไม่ให้ exception หลุดไปถึงผู้ใช้) ---
     @staticmethod

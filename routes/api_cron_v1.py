@@ -142,7 +142,7 @@ class CronAPis:
                         user_id,
                         title="📊 สรุปรายงานรายเดือน",
                         body=f"เดือนนี้ใช้ไป {data['total_amount']:,.0f} บาท แตะเพื่อดูรายละเอียด",
-                        url="/summary/monthly",
+                        url="/summary",
                     )
                     processed_count += 1
 
@@ -157,7 +157,7 @@ class CronAPis:
                             user_id,
                             title="💡 จดนิดชวนดูเดือนนี้",
                             body=insight,
-                            url="/summary/monthly",
+                            url="/summary",
                         )
                     else:
                         logger.error(

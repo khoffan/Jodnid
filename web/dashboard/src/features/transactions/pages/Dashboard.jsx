@@ -1,226 +1,385 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
-import { RotateCcw } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import useTransactionStore from "../store/useTransectionStore";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
-import SelectField from "../../../common/components/dropdown/SelectFields";
 
+// วันที่ตามเวลาเครื่อง ตัดเวลาทิ้ง (เทียบวันด้วย getTime ได้)
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 // วันสุดท้ายของเดือน (month เริ่มที่ 1): วันที่ 0 ของเดือนถัดไป
 const daysIn = (year, month) => new Date(year, month, 0).getDate();
+const pad = (n) => String(n).padStart(2, "0");
+const toInputDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const baht = (n) => `฿${Math.round(n).toLocaleString("th-TH")}`;
+const thMonth = (d) => d.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
+const thDay = (d) => d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short" });
+
+const dayLabel = (d, today) => {
+  if (d.getTime() === today.getTime()) return `วันนี้ · ${d.toLocaleDateString("th-TH", { day: "numeric", month: "short" })}`;
+  if (d.getTime() === addDays(today, -1).getTime())
+    return `เมื่อวาน · ${d.toLocaleDateString("th-TH", { day: "numeric", month: "short" })}`;
+  return thDay(d);
+};
+
+const card = "bg-white border border-hairline rounded-panel";
 
 const Dashboard = ({ userId }) => {
-  const { type } = useParams();
-  const { fetchDashboard, loading, dashboardData, transactions, error } =
-    useTransactionStore();
-  const now = new Date();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "daily" ? "daily" : "monthly";
+  const isDaily = view === "daily";
+  const { fetchDashboard, loading, dashboardData, transactions, error } = useTransactionStore();
 
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
-  const [selectedDay, setSelectedDay] = useState(now.getDate());
+  const today = startOfDay(new Date());
+  const [date, setDate] = useState(today);
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
 
   useEffect(() => {
-    if (userId) {
-      fetchDashboard(
-        userId,
-        type || "monthly",
-        selectedDay,
-        selectedMonth,
-        selectedYear,
-      );
-    }
-  }, [userId, type, selectedDay, selectedMonth, selectedYear, fetchDashboard]);
+    if (userId) fetchDashboard(userId, view, date.getDate(), month, year);
+  }, [userId, view, date, month, year, fetchDashboard]);
 
-  // เปลี่ยนเงื่อนไข Loading ให้ยืดหยุ่นขึ้น
-  if (loading) return <LoadingSkeleton />;
-  if (!dashboardData)
-    return (
-      <div className="p-10 text-center text-gray-400">{error ? `⚠️ ${error}` : "ไม่พบข้อมูล"}</div>
-    );
-
-  // ดึงข้อมูลจากโครงสร้างใหม่ที่คุณส่งมา
-  // {"total_amount": 100, "summary": {...}, "transactions": [...]}
-  const { total_amount, summary, transaction_count } = dashboardData;
-  const totalCount = transaction_count ?? transactions.length;
-  const isDaily = type === "daily";
-  const headerTitle = isDaily ? "ยอดใช้จ่ายวันนี้" : "ยอดใช้จ่ายเดือนนี้";
-
-  // ✨ ฟังก์ชันสำหรับ Reset กลับเป็นค่าปัจจุบัน
-  const handleReset = () => {
-    setSelectedYear(now.getFullYear());
-    setSelectedMonth(now.getMonth() + 1);
-    setSelectedDay(now.getDate());
+  const setView = (v) => setParams(v === "daily" ? { view: "daily" } : {}, { replace: true });
+  // ไม่ให้เลือกอนาคต
+  const pick = (d) => setDate(d > today ? today : d);
+  const shiftMonth = (n) => {
+    const target = new Date(year, month - 1 + n, 1);
+    pick(new Date(target.getFullYear(), target.getMonth(), Math.min(date.getDate(), daysIn(target.getFullYear(), target.getMonth() + 1))));
   };
 
-  // ตรวจสอบว่าค่าที่เลือก "ต่างจากปัจจุบัน" หรือไม่ เพื่อแสดงปุ่ม Reset แบบ Dynamic
-  const isFiltered =
-    selectedYear !== now.getFullYear() ||
-    selectedMonth !== now.getMonth() + 1 ||
-    (type === "daily" && selectedDay !== now.getDate());
+  // โหลดครั้งแรกเท่านั้นที่โชว์ skeleton — เปลี่ยนวัน/เดือนแล้วค้างข้อมูลเดิมไว้ ไม่กระพริบทั้งหน้า
+  if (!dashboardData) {
+    if (loading) return <LoadingSkeleton />;
+    return <div className="p-10 text-center text-ink-mute">{error ? `⚠️ ${error}` : "ไม่พบข้อมูล"}</div>;
+  }
 
-  // --- Prepare Options (เหมือนเดิม) ---
-  const monthOptions = [
-    "มกราคม",
-    "กุมภาพันธ์",
-    "มีนาคม",
-    "เมษายน",
-    "พฤษภาคม",
-    "มิถุนายน",
-    "กรกฎาคม",
-    "สิงหาคม",
-    "กันยายน",
-    "ตุลาคม",
-    "พฤศจิกายน",
-    "ธันวาคม",
-  ].map((name, i) => ({ label: name, value: i + 1 }));
-  const yearOptions = [0, 1, 2, 3, 4].map((offset) => ({
-    label: `พ.ศ. ${now.getFullYear() - offset + 543}`,
-    value: now.getFullYear() - offset,
-  }));
-  const daysInMonth = daysIn(selectedYear, selectedMonth);
-  const daysOptions = Array.from({ length: daysInMonth }, (_, i) => ({
-    label: `${i + 1}`,
-    value: i + 1,
-  }));
+  const {
+    total_amount: spent = 0,
+    total_income: income = 0,
+    total_budget: budget = 0,
+    remaining_budget: remaining = 0,
+    summary = {},
+    category_icons: icons = {},
+    transaction_count,
+  } = dashboardData;
+  const totalCount = transaction_count ?? transactions.length;
+
+  // --- ตัวเลขของการ์ดหลัก ---
+  const isThisMonth = year === today.getFullYear() && month === today.getMonth() + 1;
+  const monthDays = daysIn(year, month);
+  const daysLeft = isThisMonth ? monthDays - today.getDate() + 1 : 0; // นับวันนี้ด้วย
+  const avgPerDay = spent / (isThisMonth ? today.getDate() : monthDays);
+  const perDayLeft = daysLeft > 0 ? Math.max(remaining, 0) / daysLeft : 0;
+  const isToday = date.getTime() === today.getTime();
+  // งบต่อวันของวันนี้ = (งบที่เหลือ + ที่ใช้ไปวันนี้) หารวันที่เหลือ — เลือกวันอื่นไม่มีความหมาย ไม่โชว์
+  const dailyAllowance = isToday && budget > 0 ? Math.max(remaining + spent, 0) / daysLeft : 0;
+  const barPct = isDaily
+    ? dailyAllowance > 0 ? Math.min(100, (spent / dailyAllowance) * 100) : 0
+    : budget > 0 ? Math.min(100, ((budget - remaining) / budget) * 100) : 0;
+  const showBar = isDaily ? dailyAllowance > 0 : budget > 0;
+  const over = isDaily ? dailyAllowance > 0 && spent > dailyAllowance : budget > 0 && remaining < 0;
+
+  const cats = Object.entries(summary)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, amount]) => ({ name, amount, pct: spent > 0 ? Math.round((amount / spent) * 100) : 0 }));
+
+  // รายเดือน: จัดกลุ่มตามวัน (date มาเป็น dd/mm/yyyy) / รายวัน: date คือเวลา HH:MM
+  const groups = [];
+  for (const tx of transactions) {
+    const key = isDaily ? "day" : tx.date;
+    let g = groups.find((x) => x.key === key);
+    if (!g) {
+      const [d, m, y] = tx.date.split("/").map(Number);
+      g = { key, label: isDaily ? "" : dayLabel(new Date(y, m - 1, d), today), spent: 0, items: [] };
+      groups.push(g);
+    }
+    if (tx.type === "expense") g.spent += tx.amount;
+    g.items.push(tx);
+  }
+
+  // แถบ 7 วัน: จบที่ 3 วันหลังวันที่เลือก แต่ไม่เกินวันนี้
+  const stripEnd = new Date(Math.min(addDays(date, 3).getTime(), today.getTime()));
+  const strip = Array.from({ length: 7 }, (_, i) => addDays(stripEnd, i - 6));
+
+  const navBtn =
+    "size-11 shrink-0 rounded-card border border-hairline bg-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
-    <div className="max-w-md mx-auto pb-20 px-2">
-      {/* 📊 Filter Bar */}
-      <div className="flex flex-col gap-2 mb-4">
-        <div className="flex gap-2 items-end">
-          <SelectField
-            label="ปี"
-            options={yearOptions}
-            value={selectedYear}
-            onChange={(year) => {
-              setSelectedYear(year);
-              setSelectedDay((day) => Math.min(day, daysIn(year, selectedMonth)));
-            }}
-            className="flex-1"
-          />
-          <SelectField
-            label="เดือน"
-            options={monthOptions}
-            value={selectedMonth}
-            onChange={(month) => {
-              setSelectedMonth(month);
-              // เช่นเลือก 31 แล้วเปลี่ยนเป็นกุมภาพันธ์ → ขยับเป็นวันสุดท้ายของเดือน
-              setSelectedDay((day) => Math.min(day, daysIn(selectedYear, month)));
-            }}
-            className="flex-[1.5]"
-          />
-
-          {isDaily && (
-            <SelectField
-              label="วัน"
-              options={daysOptions}
-              value={selectedDay}
-              onChange={setSelectedDay}
-              className="flex-1"
-            />
-          )}
-
-          {/* 🔄 ปุ่ม Reset ด้วย Icon */}
-          <button
-            onClick={handleReset}
-            className={`mb-1 p-2.5 rounded-2xl transition-all duration-300 flex items-center justify-center border
-              ${
-                isFiltered
-                  ? "text-indigo-600 border-indigo-100 shadow-sm active:scale-90"
-                  : "bg-gray-50 text-gray-300 border-transparent opacity-40 cursor-not-allowed"
-              }`}
-            disabled={!isFiltered}
-          >
-            {/* ใช้ Lucide Icon หรือ Emoji */}
-            <RotateCcw size={20} strokeWidth={2.5} />
-            {/* ถ้าไม่ใช้ library ใช้เป็น: <span>🔄</span> */}
-          </button>
-        </div>
-      </div>
-
-      {/* 💳 Header Card: แสดงยอดรวม (Total Amount) */}
-      <div className="bg-slate-900 rounded-[2.5rem] p-8 text-white shadow-2xl mb-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full -mr-10 -mt-10 blur-2xl"></div>
-        <p className="text-slate-400 text-xs font-medium uppercase tracking-widest opacity-80">
-          {headerTitle}
-        </p>
-        <h1 className="text-5xl font-black mt-2 text-primary">
-          ฿{(total_amount || 0).toLocaleString()}
-        </h1>
-      </div>
-
-      {/* 📑 Summary by Category (จาก Object summary) */}
-      <div className="mb-4 flex items-center justify-between px-1">
-        <h3 className="font-bold text-slate-800 text-sm">แยกตามหมวดหมู่</h3>
-      </div>
-      <div className="grid grid-cols-2 gap-3 mb-8">
-        {summary && Object.entries(summary).length > 0 ? (
-          Object.entries(summary).map(([name, amount]) => (
-            <div
-              key={name}
-              className="bg-white p-4 rounded-3xl shadow-sm border border-slate-100"
-            >
-              <p className="text-slate-400 text-[10px] font-bold uppercase tracking-tight mb-1 truncate">
-                {name}
-              </p>
-              <p className="font-black text-slate-800 text-lg">
-                ฿{amount.toLocaleString()}
-              </p>
-            </div>
-          ))
-        ) : (
-          <div className="col-span-2 text-center py-4 text-gray-300 text-xs bg-gray-50 rounded-2xl border border-dashed">
-            ไม่มีข้อมูลหมวดหมู่
-          </div>
-        )}
-      </div>
-
-      {/* 🕒 Transactions List (จาก transactions ใน dashboardData) */}
-      <div className="bg-white rounded-[2.5rem] p-6 shadow-sm border border-slate-100">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="font-bold text-slate-800">รายการล่าสุด</h3>
-          <span className="text-[10px] bg-slate-100 px-2 py-1 rounded-full text-slate-500 font-bold uppercase">
-            {totalCount > transactions.length
-              ? `${transactions.length} จาก ${totalCount} รายการ`
-              : `${totalCount} รายการ`}
-          </span>
-        </div>
-
-        <div className="space-y-5">
-          {transactions && transactions.length > 0 ? (
-            transactions.map((tx, idx) => (
-              <div
-                key={idx}
-                className="flex items-center justify-between group"
+    <div className={`px-4 py-5 md:px-10 md:py-8 pb-24 text-ink transition-opacity ${loading ? "opacity-60" : ""}`}>
+      <div className="max-w-[1040px] flex flex-col gap-4 md:gap-6">
+        {/* แท็บ + ตัวเลือกช่วงเวลา: มือถือแท็บอยู่บน, จอคอมแท็บอยู่ขวา */}
+        <div className="flex flex-col md:flex-row-reverse md:items-center md:justify-between gap-4">
+          <div role="tablist" aria-label="ช่วงสรุป" className="grid grid-cols-2 md:w-60 bg-[#efefef] rounded-card p-1">
+            {[
+              ["daily", "รายวัน"],
+              ["monthly", "รายเดือน"],
+            ].map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={`min-h-10 rounded-lg text-sm font-bold ${
+                  view === v ? "bg-white shadow-card text-ink" : "text-ink-mute"
+                }`}
               >
-                <div className="flex items-center gap-4">
-                  <div className="bg-slate-50 w-12 h-12 rounded-2xl flex items-center justify-center text-xl group-hover:bg-primary-soft transition-colors shadow-inner">
-                    {tx.icon || "💸"}
-                  </div>
-                  <div>
-                    <p className="font-bold text-slate-800 text-sm leading-tight">
-                      {tx.item}
-                    </p>
-                    <p className="text-slate-400 text-[10px] mt-1">
-                      {tx.date} • {tx.category}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p
-                    className={`font-black text-sm ${
-                      tx.type === "income" ? "text-primary-ink" : "text-slate-800"
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {isDaily ? (
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-lg md:text-[26px] font-extrabold">{thMonth(date)}</h1>
+              <label className="relative min-h-9 md:min-h-11 px-3 inline-flex items-center rounded-full md:rounded-card border border-hairline bg-white text-sm font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-primary">
+                เลือกวันอื่น ▾
+                <input
+                  type="date"
+                  value={toInputDate(date)}
+                  max={toInputDate(today)}
+                  onChange={(e) => e.target.value && pick(new Date(`${e.target.value}T00:00`))}
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                  aria-label="เลือกวันอื่น"
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between md:justify-start gap-2">
+              <button type="button" aria-label="เดือนก่อนหน้า" onClick={() => shiftMonth(-1)} className={navBtn}>
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <label className="relative min-h-11 px-3 inline-flex items-center text-lg md:text-[26px] font-extrabold cursor-pointer rounded-card focus-within:ring-2 focus-within:ring-primary">
+                {thMonth(date)} <span className="md:hidden ml-1">▾</span>
+                <input
+                  type="month"
+                  value={`${year}-${pad(month)}`}
+                  max={`${today.getFullYear()}-${pad(today.getMonth() + 1)}`}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const [y, m] = e.target.value.split("-").map(Number);
+                    pick(new Date(y, m - 1, Math.min(date.getDate(), daysIn(y, m))));
+                  }}
+                  className="absolute inset-0 opacity-0 cursor-pointer"
+                  aria-label="เลือกเดือน"
+                />
+              </label>
+              <button
+                type="button"
+                aria-label="เดือนถัดไป"
+                onClick={() => shiftMonth(1)}
+                disabled={isThisMonth}
+                className={navBtn}
+              >
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {isDaily && (
+          <div role="group" aria-label="เลือกวัน" className="flex gap-2 items-center">
+            <button type="button" aria-label="สัปดาห์ก่อน" onClick={() => pick(addDays(date, -7))} className={`${navBtn} hidden md:flex h-16`}>
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+            <div className="flex-1 grid grid-cols-7 gap-1 md:gap-2">
+              {strip.map((d) => {
+                const on = d.getTime() === date.getTime();
+                return (
+                  <button
+                    key={d.getTime()}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={thDay(d)}
+                    onClick={() => pick(d)}
+                    className={`min-h-15 md:min-h-16 rounded-card border flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 ${
+                      on ? "bg-canvas-night border-canvas-night text-white" : "bg-white border-hairline text-ink-secondary"
                     }`}
                   >
-                    {tx.type === "income" ? "+" : "-"}฿{tx.amount.toLocaleString()}
-                  </p>
-                </div>
+                    <span className="text-[11px] md:text-[13px] opacity-80">
+                      {d.toLocaleDateString("th-TH", { weekday: "short" })}
+                    </span>
+                    <span className="text-[17px] md:text-xl font-extrabold">{d.getDate()}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* การ์ดหลัก */}
+        <section
+          aria-labelledby="total-h"
+          className={`bg-canvas-night text-white rounded-panel p-5 md:px-7 md:py-6 flex flex-col gap-4 ${
+            isDaily ? "" : "md:flex-row md:flex-wrap md:items-center md:gap-x-10"
+          }`}
+        >
+          <div className="flex flex-col gap-3 md:flex-[1_1_360px]">
+            <div className="flex justify-between items-end">
+              <div>
+                <h2 id="total-h" className="text-[13px] font-semibold text-ink-faint">
+                  {isDaily ? `ใช้${isToday ? "วันนี้" : ""} · ${thDay(date)}` : isThisMonth ? "ใช้ไปเดือนนี้" : `ใช้ไป ${thMonth(date)}`}
+                </h2>
+                <p className="mt-1 text-[40px] md:text-5xl font-extrabold tracking-tight text-primary leading-tight">
+                  {baht(spent)}
+                </p>
               </div>
-            ))
-          ) : (
-            <div className="text-center py-10 text-slate-300 text-sm">
-              ไม่มีรายการใช้จ่าย
+              {isDaily && <p className="mb-1.5 text-[13px] text-hairline-strong">{totalCount} รายการ</p>}
+            </div>
+            {showBar && (
+                <>
+                  <div className="h-2.5 bg-[#3a3a3a] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${over ? "bg-amber-400" : "bg-primary"}`}
+                      style={{ width: `${barPct}%` }}
+                    />
+                  </div>
+                  {isDaily ? (
+                    <p className="text-[13px] text-hairline-strong">
+                      ใช้ได้วันละ {baht(dailyAllowance)} ให้งบเดือนนี้พอ ·{" "}
+                      {over ? (
+                        <b className="text-amber-300">⚠️ เกินไป {baht(spent - dailyAllowance)}</b>
+                      ) : (
+                        <>
+                          เหลือวันนี้ <b className="text-white">{baht(dailyAllowance - spent)}</b>
+                        </>
+                      )}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap justify-between gap-x-3 text-[13px] text-hairline-strong">
+                      <span>งบ {baht(budget)}</span>
+                      {over ? (
+                        <b className="text-amber-300">⚠️ เกินงบ {baht(-remaining)}</b>
+                      ) : (
+                        <span>
+                          เหลือ <b className="text-white">{baht(remaining)}</b>
+                          {daysLeft > 0 && ` · ${daysLeft} วัน`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </>
+            )}
+            {!isDaily && budget === 0 && (
+              <button type="button" onClick={() => navigate("/setup")} className="self-start min-h-11 text-[13px] font-semibold text-primary">
+                ยังไม่ได้ตั้งงบเดือนนี้ — ตั้งงบ →
+              </button>
+            )}
+          </div>
+
+          {!isDaily && (
+            <div className="grid grid-cols-3 gap-2 md:gap-4 md:flex-[1_1_300px] border-t border-[#333] pt-3.5 md:border-0 md:pt-0">
+              {[
+                ["เฉลี่ย/วัน", baht(avgPerDay), ""],
+                ["ใช้ได้อีก/วัน", daysLeft > 0 && budget > 0 ? baht(perDayLeft) : "–", ""],
+                ["รายรับ", income > 0 ? `+${baht(income)}` : "–", "text-primary"],
+              ].map(([label, value, color]) => (
+                <div key={label} className="md:bg-[#262626] md:rounded-card md:p-3.5">
+                  <p className="text-[11px] md:text-xs text-ink-faint">{label}</p>
+                  <p className={`mt-0.5 md:mt-1 text-[15px] md:text-xl font-bold md:font-extrabold ${color}`}>{value}</p>
+                </div>
+              ))}
             </div>
           )}
+        </section>
+
+        <div className="grid gap-4 md:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-start">
+          <section aria-labelledby="cat-h" className={`${card} p-4 md:p-5 flex flex-col gap-3.5 md:gap-4`}>
+            <h2 id="cat-h" className="text-[15px] md:text-base font-extrabold">แยกตามหมวด</h2>
+            {cats.length === 0 ? (
+              <p className="text-sm text-ink-mute">ยังไม่มีรายจ่าย</p>
+            ) : (
+              cats.map((c, i) => (
+                <div key={c.name} className="flex flex-col gap-1.5">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span className="font-semibold truncate">
+                      {icons[c.name] || "🏷️"} {c.name}
+                    </span>
+                    <span className="shrink-0">
+                      <b>{baht(c.amount)}</b> <span className="text-xs text-ink-mute">{c.pct}%</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 md:h-2 bg-[#efefef] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${i === 0 ? "bg-primary" : "bg-[#9aa3ad]"}`}
+                      style={{ width: `${c.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+
+          <section aria-labelledby="tx-h" className="flex flex-col gap-2 md:gap-0">
+            <div className="md:bg-white md:border md:border-hairline md:rounded-panel md:px-5 md:pt-5 md:pb-2">
+              <div className="flex justify-between items-baseline mb-2 md:mb-1">
+                <h2 id="tx-h" className="text-[15px] md:text-base font-extrabold">
+                  {isDaily ? `รายการของ${isToday ? "วันนี้" : "วันนั้น"}` : "รายการ"}
+                </h2>
+                <span className="text-xs md:text-[13px] text-ink-mute">
+                  {totalCount > transactions.length ? `${transactions.length} จาก ${totalCount} รายการ` : `${totalCount} รายการ`}
+                </span>
+              </div>
+              <div className={`${card} px-4 md:border-0 md:rounded-none md:px-0`}>
+                {groups.length === 0 && (
+                  <div className="py-8 text-center flex flex-col items-center gap-1">
+                    <p className="text-sm text-ink-mute">
+                      ยังไม่ได้จดอะไร{isDaily ? (isToday ? "ในวันนี้" : "ในวันนั้น") : "ในเดือนนี้"}
+                    </p>
+                    <button type="button" onClick={() => navigate("/add")} className="min-h-11 text-sm font-bold text-primary-ink">
+                      + จดรายการ
+                    </button>
+                  </div>
+                )}
+                {groups.map((g, gi) => (
+                  <div key={g.key}>
+                    {!isDaily && (
+                      <p
+                        className={`pt-3 pb-1.5 text-xs font-bold text-ink-mute flex justify-between ${
+                          gi > 0 ? "border-t border-hairline" : ""
+                        }`}
+                      >
+                        <span>{g.label}</span>
+                        {g.spent > 0 && <span>−{baht(g.spent)}</span>}
+                      </p>
+                    )}
+                    {g.items.map((tx, idx) => (
+                      <div key={idx} className="flex items-center gap-3 py-2.5 md:py-3 border-t border-[#f3f3f3] first:border-t-0 md:first:border-t">
+                        {isDaily && <span className="w-11 md:w-12 shrink-0 text-xs md:text-[13px] font-semibold text-ink-mute">{tx.date}</span>}
+                        <div className="size-10 shrink-0 rounded-card bg-[#f5f5f5] flex items-center justify-center text-lg" aria-hidden="true">
+                          {tx.icon || "🏷️"}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[15px] font-semibold truncate">{tx.item}</p>
+                          <p className="md:hidden text-xs text-ink-mute mt-0.5 truncate">{tx.category}</p>
+                        </div>
+                        <span className="hidden md:block basis-44 shrink text-[13px] text-ink-mute truncate">{tx.category}</span>
+                        <span className={`w-20 text-right text-[15px] font-bold ${tx.type === "income" ? "text-primary-ink" : ""}`}>
+                          {tx.type === "income" ? "+" : "−"}
+                          {Math.round(tx.amount).toLocaleString("th-TH")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                {isDaily && isToday && groups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/add")}
+                    className="w-full min-h-12 border-t border-[#f3f3f3] text-sm font-bold text-primary-ink"
+                  >
+                    + จดรายการวันนี้
+                  </button>
+                )}
+              </div>
+            </div>
+            {!isDaily && totalCount > transactions.length && (
+              <button type="button" onClick={() => navigate("/")} className="min-h-11 text-sm font-bold text-primary-ink">
+                ดูทั้งหมดในประวัติ →
+              </button>
+            )}
+          </section>
         </div>
       </div>
     </div>

@@ -12,6 +12,14 @@
 
 ---
 
+## 2026-12-13 (+07) — หน้าสรุปรวมเป็น `/summary` สลับรายวัน/รายเดือนในหน้า
+
+- `get_dashboard_data` เพิ่ม `total_income`, `category_icons` (key เดิมไม่เปลี่ยน); cron push ชี้ `/summary`;
+  `/summary/daily`, `/summary/monthly` เด้งไป `/summary?view=…`
+- เรียกกับ DB ในเครื่อง: monthly ได้ income/icons ครบ, daily `date` เป็น `HH:MM` — พบว่า `current_spent`
+  รวม 6,193 แต่รายจ่ายจริงเดือนนี้ 3,041 (ข้อมูลในเครื่องเพี้ยน ใช้ `sync_user_budgets` ซ่อม)
+- `verify_pipeline.py` → **53/53**; dashboard `lint` + `build` ผ่าน — ยังไม่ได้เปิดดูในเบราว์เซอร์จริง
+
 ## 2026-12-13 (+07) — `GET /api/health` บอก commit ที่ production รันอยู่
 
 - คืน `{"status": "ok", "commit": <7 ตัวแรกของ RENDER_GIT_COMMIT>}` (local ไม่มี env = `"local"`) ไม่แตะ DB

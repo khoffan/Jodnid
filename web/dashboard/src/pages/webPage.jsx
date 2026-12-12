@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import LoginPage from "../features/webapp/auth/pages/LoginPage";
 import AuthGuard from "../common/guard/AuthGuard";
 import TransactionListPage from "../features/webapp/transaction/pages/TransactionListPage";
@@ -20,6 +20,11 @@ import {
   clearOfflineQueue,
   useWebTransaction,
 } from "../features/webapp/transaction/store/web.transaction.store";
+
+const LegacySummaryRedirect = () => {
+  const { view } = useParams();
+  return <Navigate replace to={view === "daily" ? "/summary?view=daily" : "/summary"} />;
+};
 
 export default function WebPage() {
   const { userId, logout, isAuth } = useWebAuthStore();
@@ -68,14 +73,9 @@ export default function WebPage() {
             </div>
           }
         />
-        <Route
-          path="/summary/:type"
-          element={
-            <div className="px-3 py-5">
-              <Dashboard userId={userId} />
-            </div>
-          }
-        />
+        <Route path="/summary" element={<Dashboard userId={userId} />} />
+        {/* ลิงก์เก่า (bookmark / Web Push ที่ส่งไปแล้ว) → หน้าเดียวแล้วเลือก view ให้ */}
+        <Route path="/summary/:view" element={<LegacySummaryRedirect />} />
         <Route
           path="/setup"
           element={

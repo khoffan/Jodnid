@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useLocation } from "react-router";
 import {
   BarChart3,
-  CalendarDays,
   Home,
   List,
   LogOut,
@@ -19,8 +18,7 @@ import { PushToggle } from "../../../features/webapp/push/components/PushToggle"
 const ITEMS = [
   { path: "/add", label: "เพิ่มรายการ", icon: <Plus size={18} aria-hidden="true" /> },
   { path: "/overview", label: "ภาพรวมงบ", icon: <Home size={18} aria-hidden="true" /> },
-  { path: "/summary/daily", label: "สรุปวันนี้", icon: <CalendarDays size={18} aria-hidden="true" /> },
-  { path: "/summary/monthly", label: "สรุปเดือนนี้", icon: <BarChart3 size={18} aria-hidden="true" /> },
+  { path: "/summary", label: "สรุป", icon: <BarChart3 size={18} aria-hidden="true" /> },
   { path: "/", label: "รายการของฉัน", icon: <List size={18} aria-hidden="true" />, desktopOnly: true },
   { path: "/trends", label: "เทียบรายเดือน", icon: <TrendingUp size={18} aria-hidden="true" />, desktopOnly: true },
   { path: "/recurring", label: "รายการประจำ", icon: <Repeat size={18} aria-hidden="true" />, desktopOnly: true },

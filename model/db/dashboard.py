@@ -56,19 +56,25 @@ class DBManagerDashboard:
 
             # 2. คำนวณยอดรวมและ Summary
             summary_by_cat = {}
+            category_icons = {}
             total_amount = 0
+            total_income = 0
 
             for tx, cat in results:
-                # ยอดรวมและสรุปรายหมวดคือ "ยอดใช้จ่าย" จึงไม่นับรายรับ
+                # ยอดรวมและสรุปรายหมวดคือ "ยอดใช้จ่าย" รายรับแยกนับไว้ต่างหาก
                 if tx.transaction_type != "expense":
+                    total_income += tx.amount
                     continue
                 cat_name = cat.name if cat else "ทั่วไป"
                 summary_by_cat[cat_name] = summary_by_cat.get(cat_name, 0) + tx.amount
+                category_icons[cat_name] = cat.icon if cat and cat.icon else "🏷️"
                 total_amount += tx.amount
 
             return {
                 "total_amount": total_amount,
                 "summary": summary_by_cat,
+                "category_icons": category_icons,
+                "total_income": total_income,
                 "total_budget": total_budget,
                 "remaining_budget": remaining_budget,
                 # จำนวนรายการทั้งหมดในช่วงนี้ — "transactions" ด้านล่างส่งแค่ 10 รายการล่าสุด

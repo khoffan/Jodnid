@@ -23,6 +23,16 @@ const dayLabel = (d, today) => {
 };
 
 const card = "bg-white border border-hairline rounded-panel";
+const field =
+  "min-h-11 px-3 rounded-card border border-hairline-strong bg-white text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-primary cursor-pointer";
+// คลิกตรงไหนของช่องก็เปิดปฏิทิน (ปกติต้องกดไอคอนเล็กๆ) — บางเบราว์เซอร์/iframe โยน error ปล่อยผ่าน
+const openPicker = (e) => {
+  try {
+    e.currentTarget.showPicker?.();
+  } catch {
+    /* ไม่มี showPicker ก็พิมพ์/กดไอคอนเองได้ */
+  }
+};
 
 const Dashboard = ({ userId }) => {
   const navigate = useNavigate();
@@ -131,40 +141,24 @@ const Dashboard = ({ userId }) => {
           </div>
 
           {isDaily ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className="text-lg md:text-[26px] font-extrabold">{thMonth(date)}</h1>
-              <label className="relative min-h-9 md:min-h-11 px-3 inline-flex items-center rounded-full md:rounded-card border border-hairline bg-white text-sm font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-primary">
-                เลือกวันอื่น ▾
-                <input
-                  type="date"
-                  value={toInputDate(date)}
-                  max={toInputDate(today)}
-                  onChange={(e) => e.target.value && pick(new Date(`${e.target.value}T00:00`))}
-                  className="absolute inset-0 opacity-0 cursor-pointer"
-                  aria-label="เลือกวันอื่น"
-                />
-              </label>
+              <input
+                type="date"
+                value={toInputDate(date)}
+                max={toInputDate(today)}
+                onClick={openPicker}
+                onChange={(e) => e.target.value && pick(new Date(`${e.target.value}T00:00`))}
+                className={field}
+                aria-label="เลือกวัน"
+              />
             </div>
           ) : (
-            <div className="flex items-center justify-between md:justify-start gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button type="button" aria-label="เดือนก่อนหน้า" onClick={() => shiftMonth(-1)} className={navBtn}>
                 <ChevronLeft size={20} aria-hidden="true" />
               </button>
-              <label className="relative min-h-11 px-3 inline-flex items-center text-lg md:text-[26px] font-extrabold cursor-pointer rounded-card focus-within:ring-2 focus-within:ring-primary">
-                {thMonth(date)} <span className="md:hidden ml-1">▾</span>
-                <input
-                  type="month"
-                  value={`${year}-${pad(month)}`}
-                  max={`${today.getFullYear()}-${pad(today.getMonth() + 1)}`}
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    const [y, m] = e.target.value.split("-").map(Number);
-                    pick(new Date(y, m - 1, Math.min(date.getDate(), daysIn(y, m))));
-                  }}
-                  className="absolute inset-0 opacity-0 cursor-pointer"
-                  aria-label="เลือกเดือน"
-                />
-              </label>
+              <h1 className="flex-1 md:flex-none text-center px-1 text-lg md:text-[26px] font-extrabold">{thMonth(date)}</h1>
               <button
                 type="button"
                 aria-label="เดือนถัดไป"
@@ -174,6 +168,20 @@ const Dashboard = ({ userId }) => {
               >
                 <ChevronRight size={20} aria-hidden="true" />
               </button>
+              <input
+                type="month"
+                value={`${year}-${pad(month)}`}
+                max={`${today.getFullYear()}-${pad(today.getMonth() + 1)}`}
+                onClick={openPicker}
+                onChange={(e) => {
+                  // Firefox/Safari บนจอคอมไม่มี picker เดือน → เป็นช่องพิมพ์ "2026-12" รับเฉพาะรูปแบบนี้
+                  if (!/^\d{4}-\d{2}$/.test(e.target.value)) return;
+                  const [y, m] = e.target.value.split("-").map(Number);
+                  pick(new Date(y, m - 1, Math.min(date.getDate(), daysIn(y, m))));
+                }}
+                className={`${field} w-full md:w-auto`}
+                aria-label="เลือกเดือน"
+              />
             </div>
           )}
         </div>
@@ -211,9 +219,7 @@ const Dashboard = ({ userId }) => {
         {/* การ์ดหลัก */}
         <section
           aria-labelledby="total-h"
-          className={`bg-canvas-night text-white rounded-panel p-5 md:px-7 md:py-6 flex flex-col gap-4 ${
-            isDaily ? "" : "md:flex-row md:flex-wrap md:items-center md:gap-x-10"
-          }`}
+          className="bg-canvas-night text-white rounded-panel p-4 md:px-6 md:py-5 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-x-10"
         >
           <div className="flex flex-col gap-3 md:flex-[1_1_360px]">
             <div className="flex justify-between items-end">
@@ -221,7 +227,7 @@ const Dashboard = ({ userId }) => {
                 <h2 id="total-h" className="text-[13px] font-semibold text-ink-faint">
                   {isDaily ? `ใช้${isToday ? "วันนี้" : ""} · ${thDay(date)}` : isThisMonth ? "ใช้ไปเดือนนี้" : `ใช้ไป ${thMonth(date)}`}
                 </h2>
-                <p className="mt-1 text-[40px] md:text-5xl font-extrabold tracking-tight text-primary leading-tight">
+                <p className="mt-1 text-[32px] md:text-[40px] font-extrabold tracking-tight text-primary leading-tight">
                   {baht(spent)}
                 </p>
               </div>

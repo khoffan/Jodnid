@@ -168,20 +168,6 @@ const Dashboard = ({ userId }) => {
               >
                 <ChevronRight size={20} aria-hidden="true" />
               </button>
-              <input
-                type="month"
-                value={`${year}-${pad(month)}`}
-                max={`${today.getFullYear()}-${pad(today.getMonth() + 1)}`}
-                onClick={openPicker}
-                onChange={(e) => {
-                  // Firefox/Safari บนจอคอมไม่มี picker เดือน → เป็นช่องพิมพ์ "2026-12" รับเฉพาะรูปแบบนี้
-                  if (!/^\d{4}-\d{2}$/.test(e.target.value)) return;
-                  const [y, m] = e.target.value.split("-").map(Number);
-                  pick(new Date(y, m - 1, Math.min(date.getDate(), daysIn(y, m))));
-                }}
-                className={`${field} w-full md:w-auto`}
-                aria-label="เลือกเดือน"
-              />
             </div>
           )}
         </div>

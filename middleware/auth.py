@@ -25,7 +25,7 @@ if not firebase_admin._apps:
 security = HTTPBearer()
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
+def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
     """
     ฟังก์ชัน Dependency สำหรับตรวจสอบ Firebase ID Token
     """

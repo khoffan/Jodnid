@@ -10,7 +10,7 @@ SESSION_COOKIE = "jodnid_session"
 
 
 # ฟังก์ชันสำหรับแลก Code เป็น Token
-async def exchange_code_for_tokens(code: str, is_test_mode: bool) -> dict:
+def exchange_code_for_tokens(code: str, is_test_mode: bool) -> dict:
     token_url = "https://api.line.me/oauth2/v2.1/token"
 
     channel_id = settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
@@ -29,8 +29,8 @@ async def exchange_code_for_tokens(code: str, is_test_mode: bool) -> dict:
         "client_secret": channel_secret,
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
+    with httpx.Client() as client:
+        response = client.post(
             token_url, data=payload, headers={"Content-Type": "application/x-www-form-urlencoded"}
         )
 
@@ -44,13 +44,13 @@ async def exchange_code_for_tokens(code: str, is_test_mode: bool) -> dict:
 
 
 # ฟังก์ชันสำหรับตรวจสอบ ID Token กับ LINE
-async def verify_id_token_with_line(id_token: str, channel_id: str) -> dict:
+def verify_id_token_with_line(id_token: str, channel_id: str) -> dict:
     LINE_VERIFY_URL = settings.LINE_VERIFY_URL
     payload = {"id_token": id_token, "client_id": channel_id}
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(LINE_VERIFY_URL, data=payload, headers=headers)
+    with httpx.Client() as client:
+        response = client.post(LINE_VERIFY_URL, data=payload, headers=headers)
 
         if response.status_code != 200:
             raise HTTPException(

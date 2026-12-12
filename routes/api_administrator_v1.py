@@ -208,7 +208,7 @@ class AdministratorAPIs:
 
         # administrator service
         @router.post("/sync")
-        async def sync_data(
+        def sync_data(
             data: dict,
             db: Session = Depends(get_session),
             user: Administrator = Depends(get_current_user),
@@ -236,7 +236,7 @@ class AdministratorAPIs:
             return result
 
         @router.post("/config/create")
-        async def create_system_configuration(
+        def create_system_configuration(
             data: dict,
             db: Session = Depends(get_session),
             user: Administrator = Depends(require_role(ROLE_ADMIN)),

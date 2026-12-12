@@ -12,6 +12,27 @@
 
 ---
 
+## 2026-12-12 (+07) — route `async def` ที่เรียก DB/IO แบบ sync → `def` ทั้งหมด
+
+- เปลี่ยน 12 ตัว: user (`/user`, `/user/onboarded`, `/user/onboarding-status`), `/dashboard`, `/overview/stats`,
+  `/budget/setup`, `/budgets`, `/categories/parent`, `/categories/add`, admin `/sync`, `/config/create`,
+  cron `/remind-to-record` และ `get_current_user` ของ admin (Firebase + DB)
+  — `/user` ใช้ httpx แบบ sync แทน (`exchange_code_for_tokens` / `verify_id_token_with_line`)
+- ที่เหลือเป็น `async def` ได้เพราะไม่บล็อก: `/`, `verify_cron_token`, `require_role` dependency
+- ปัญหาที่ตามมาเมื่อรันขนานจริง แก้ในชุดเดียวกัน:
+  - logger ยืม pool เดียวกับ request → request ถือ connection ครบ pool แล้วรอ connection ไปเขียน log
+    จะค้างกันเอง → logger ใช้ engine แยก (pool 2 + overflow 8)
+  - `get_or_create_user` login ครั้งแรกซ้อนกัน → ชน primary key → จับ `IntegrityError` แล้วอ่านแถวเดิม
+  - `setup_user_budget` ไม่มี unique (user, หมวด, เดือน, ปี) → lock แถว `Users` (`FOR UPDATE`) ก่อนค้นหา/สร้าง
+- `verify_pipeline.py` ปรับ 3 หัวข้อที่เรียก endpoint/`get_current_user` ผ่าน `asyncio.run` → **53/53**
+- ทดสอบจริง (uvicorn + Postgres localhost): GET `/dashboard` ×60 พร้อมกัน (เกิน pool 30, log ทุกครั้ง) ได้ 200 ครบ
+  max 639 ms; `/budgets`, `/categories/parent`, `/user/onboarding-status`, `/overview/stats` ×20 ได้ 200 ครบ;
+  `/budget/setup` หมวดใหม่ ×10 พร้อมกัน → แถวงบ 1 แถว; `get_or_create_user` ×8 พร้อมกัน → ไม่มี error, 1 แถว;
+  `/user` code ปลอม → 400 จาก LINE; admin token ปลอม → 401; bench add/undo 25 ชุด `current_spent` คงเดิม;
+  server log ไม่มี error — ไม่ได้รัน `/cron/remind-to-record` (จะส่ง push จริง)
+
+---
+
 ## 2026-12-12 23:08 (+07) — `add_transaction` เป็น `def` + logger/งบปลอดภัยเมื่อรันขนาน
 
 - `POST /api/web/transaction/add` เคยเป็น `async def` แต่เรียก DB แบบ sync → บล็อก event loop ทั้ง server

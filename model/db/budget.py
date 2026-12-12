@@ -4,7 +4,7 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from model.models import Categories, Transactions, UserBudget
+from model.models import Categories, Transactions, UserBudget, Users
 
 
 class DBManagerBudget:
@@ -52,6 +52,9 @@ class DBManagerBudget:
                     "success": False,
                     "message": "กรุณาเลือกหมวดหมู่หลัก (Parent Category) ในการตั้งงบประมาณ",
                 }
+
+            # lock แถวผู้ใช้ไว้จน commit — ไม่มี unique (user, หมวด, เดือน, ปี) กดตั้งงบซ้อนกันจะได้แถวซ้ำ
+            session.exec(select(Users).where(Users.line_user_id == user_id).with_for_update()).first()
 
             # 2. ค้นหาว่าในเดือน/ปี และหมวดหมู่นี้ User เคยตั้งงบไว้หรือยัง
             statement = select(UserBudget).where(

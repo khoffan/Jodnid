@@ -5,6 +5,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Any, Dict
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, delete, desc, func, or_, select
 
 from model.models import LoginHandoff, Users, WebSession
@@ -63,6 +64,12 @@ class DBManagerUsers:
             # กรณี User ใหม่: สร้าง Record ใหม่
             user = Users(line_user_id=line_user_id, display_name=display_name)
             session.add(user)
+            try:
+                session.commit()
+            except IntegrityError:
+                # อีกคำขอ (login ซ้อนกันครั้งแรก) สร้างผู้ใช้คนนี้ไปก่อนแล้ว
+                session.rollback()
+                user = session.get(Users, line_user_id)
         else:
             # กรณี User เก่า: เช็คว่าต้องอัปเดตชื่อไหม (ป้องกันค่า null หรือชื่อเก่า)
             if user.display_name != display_name:

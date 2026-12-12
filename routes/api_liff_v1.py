@@ -142,12 +142,12 @@ class LiffApi:
         logger = self.logger
 
         @router.post("/user")
-        async def update_user_profile(
+        def update_user_profile(
             req: LineLoginRequest, response: Response, db: Session = Depends(get_session)
         ):
             # LINE Login (web): แลก code → id_token → ตรวจกับ LINE → ออก session cookie ของเราเอง
             is_test_mode = settings.TEST_MODE
-            token = await exchange_code_for_tokens(req.code, is_test_mode)
+            token = exchange_code_for_tokens(req.code, is_test_mode)
             id_token = token.get("id_token")
             if not id_token:
                 raise HTTPException(
@@ -155,7 +155,7 @@ class LiffApi:
                     detail="ID token not found in the response from LINE",
                 )
             channel_id = settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
-            user_payload = await verify_id_token_with_line(id_token, channel_id)
+            user_payload = verify_id_token_with_line(id_token, channel_id)
             DBManagerUsers.get_or_create_user(
                 db,
                 line_user_id=user_payload.get("sub"),
@@ -242,7 +242,7 @@ class LiffApi:
             return {"success": True}
 
         @router.post("/user/onboarded")
-        async def set_user_onboarded(
+        def set_user_onboarded(
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
@@ -260,7 +260,7 @@ class LiffApi:
             return {"success": True, "message": "อัปเดตสถานะ onboarding เรียบร้อยแล้ว"}
 
         @router.get("/user/onboarding-status")
-        async def get_user_onboarding_status(
+        def get_user_onboarding_status(
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
@@ -563,7 +563,7 @@ class LiffApi:
             return result
 
         @router.get("/dashboard/{user_id}")
-        async def get_dashboard(
+        def get_dashboard(
             user_id: str,
             type: str = "monthly",
             day: int = None,
@@ -584,7 +584,7 @@ class LiffApi:
             )
 
         @router.post("/overview/stats")
-        async def overview_stat(
+        def overview_stat(
             data: dict,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
@@ -605,7 +605,7 @@ class LiffApi:
             return {"success": True, "data": data}
 
         @router.post("/budget/setup")
-        async def setup_budget(
+        def setup_budget(
             data: dict,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
@@ -637,7 +637,7 @@ class LiffApi:
             )
 
         @router.get("/budgets/{user_id}")
-        async def get_user_budgets(
+        def get_user_budgets(
             user_id: str,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
@@ -662,7 +662,7 @@ class LiffApi:
 
             
         @router.get("/categories/parent")
-        async def get_categories_parent(
+        def get_categories_parent(
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
@@ -670,7 +670,7 @@ class LiffApi:
             return DBManagerCategories.get_user_parent_categories(db, ensure_same_user(user))
 
         @router.post("/categories/add")
-        async def add_category(
+        def add_category(
             data: CategoryCreateRequest,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),

@@ -85,7 +85,7 @@ class CronAPis:
 
         # cron job service
         @router.post("/remind-to-record")
-        async def remind_logic(db: Session = Depends(get_session)):
+        def remind_logic(db: Session = Depends(get_session)):
             all_users = Utilities.get_all_users(db)
             count_reminded = 0
             for user in all_users:

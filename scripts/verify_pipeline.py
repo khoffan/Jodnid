@@ -557,8 +557,6 @@ def _():
 
 @check("get_current_user ปฏิเสธ admin ที่ถูกปิดใช้งาน")
 def _():
-    import asyncio as _asyncio
-
     from fastapi import HTTPException
 
     import middleware.auth as auth_module
@@ -583,7 +581,7 @@ def _():
     with patch.object(auth_module.auth, "verify_id_token", return_value={"uid": "uid-1"}), \
          patch.object(auth_module, "Session", lambda _engine: _FakeDBSession()):
         try:
-            _asyncio.run(auth_module.get_current_user(_Credentials()))
+            auth_module.get_current_user(_Credentials())
             raise AssertionError("ต้องปฏิเสธ แต่กลับผ่าน")
         except HTTPException as e:
             assert e.status_code == 403, f"ควรได้ 403 แต่ได้ {e.status_code}: {e.detail}"
@@ -1013,17 +1011,15 @@ def _():
 
 @check("/sync ไม่เปลี่ยนอีเมล (actor ของ audit) ตามที่ client ส่งมา")
 def _():
-    import asyncio as _asyncio
-
     import routes.api_administrator_v1 as admin_routes
 
     captured = {}
     with patch.object(admin_routes.DBManagerAdmin, "sync_administrator_profile",
                       side_effect=lambda *a, **k: captured.update(k) or {"success": True}):
-        _asyncio.run(_admin_route("/sync", "POST").endpoint(
+        _admin_route("/sync", "POST").endpoint(
             data={"email": "someone-else@example.com", "name": "ชื่อ"},
             db=_FakeSession(), user=_AuditAdmin(),
-        ))
+        )
     assert captured.get("email") in (None, _AuditAdmin.email), f"อีเมลถูกเปลี่ยนเป็น {captured}"
     assert captured.get("name") == "ชื่อ", captured
     return "อีเมลไม่ถูกแก้, ชื่อยังอัปเดตได้"
@@ -1031,8 +1027,6 @@ def _():
 
 @check("token ของ admin ที่ไม่ถูกต้องไม่ส่งข้อความ exception ภายในออกไป")
 def _():
-    import asyncio as _asyncio
-
     from fastapi import HTTPException
 
     import middleware.auth as auth_module
@@ -1043,7 +1037,7 @@ def _():
     with patch.object(auth_module.auth, "verify_id_token",
                       side_effect=ValueError("internal-secret-detail")):
         try:
-            _asyncio.run(auth_module.get_current_user(_Credentials()))
+            auth_module.get_current_user(_Credentials())
             raise AssertionError("ต้องปฏิเสธ")
         except HTTPException as e:
             assert e.status_code == 401, e.status_code

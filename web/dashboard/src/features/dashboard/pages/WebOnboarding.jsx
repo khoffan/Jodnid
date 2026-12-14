@@ -1,17 +1,75 @@
+import { Bell, ChevronDown, Plus } from "lucide-react";
 import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboarding";
 
 // ---------------------------------------------------------------------------
-// หน้าตั้งค่าเริ่มต้นสาย web (จอคอม): เห็นทุกอย่างในหน้าเดียว ไม่มี stepper
-// ซ้าย = หมวดหมู่ + เพิ่มหมวด, กลาง = กรอกงบ, ขวา = สรุปยอด + ปุ่มยืนยัน (ติดขอบบนเวลาเลื่อน)
+// หน้าตั้งค่าเริ่มต้น / ตั้งงบ สาย web (จอคอม): เห็นทุกอย่างในหน้าเดียว ไม่มี stepper
+// ซ้าย = รายการกรอกงบ (หน้าตาเดียวกับ MobileOnboarding) + พับ "เพิ่มหมวดหมู่ใหม่" ไว้ใต้รายการ
+// ขวา = สรุปยอด + ปุ่มบันทึก (ติดขอบบนเวลาเลื่อน)
 // logic ทั้งหมดอยู่ใน useOnboarding — ไฟล์นี้มีแต่หน้าจอ
 // ---------------------------------------------------------------------------
-const money = (value) => Number(value || 0).toLocaleString("th-TH", { minimumFractionDigits: 2 });
+const money = (value) => Number(value || 0).toLocaleString("th-TH", { maximumFractionDigits: 2 });
 
-const card = "bg-white rounded-2xl border border-gray-100 shadow-sm p-6";
-const input =
-  "w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary";
+const card = "bg-white rounded-panel border border-hairline";
+const field =
+  "w-full min-h-11 px-3 bg-white border border-hairline-strong rounded-card text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary";
 
-const CategoryPanel = ({ onboarding }) => {
+const BudgetList = ({ onboarding }) => {
+  const { categories, budgets, loading, setBudget } = onboarding;
+
+  if (loading) {
+    return (
+      <div className={`${card} p-3 space-y-2`}>
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="animate-pulse h-14 bg-gray-100 rounded-card" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <ul className={`${card} divide-y divide-hairline`}>
+      {categories.map((cat) => {
+        const id = `budget-${cat.id}`;
+        const filled = parseFloat(budgets[cat.id]) > 0;
+        return (
+          <li key={cat.id} className="flex items-center gap-4 px-5 py-3">
+            <span
+              className="size-10 shrink-0 rounded-card bg-[#f5f5f5] flex items-center justify-center text-lg"
+              aria-hidden="true"
+            >
+              {cat.icon}
+            </span>
+            <label htmlFor={id} className="flex-1 min-w-0 text-[15px] font-semibold text-ink">
+              {cat.name}
+            </label>
+            <div
+              className={`flex items-center w-40 shrink-0 min-h-11 px-3 rounded-card border focus-within:ring-2 focus-within:ring-primary ${
+                filled ? "border-primary-soft-strong bg-primary-soft" : "border-hairline-strong bg-white"
+              }`}
+            >
+              <span className="text-sm text-ink-mute" aria-hidden="true">
+                ฿
+              </span>
+              <input
+                id={id}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                value={budgets[cat.id] ?? ""}
+                onChange={(e) => setBudget(cat.id, e.target.value)}
+                placeholder="ไม่ตั้ง"
+                aria-label={`งบ${cat.name}ต่อเดือน (บาท)`}
+                className="w-full min-w-0 text-right text-base font-bold bg-transparent text-ink focus:outline-none placeholder:font-normal placeholder:text-ink-faint"
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const AddCategory = ({ onboarding }) => {
   const {
     categories,
     newCategory,
@@ -20,27 +78,26 @@ const CategoryPanel = ({ onboarding }) => {
     addCategoryError,
     addCategorySuccess,
     addCategory,
+    setupBudgetOnly,
   } = onboarding;
 
   return (
-    <section className={card}>
-      <h2 className="text-lg font-bold text-gray-800">🏷️ หมวดหมู่ของคุณ</h2>
-      <p className="text-sm text-gray-500 mt-1 mb-5">หมวดส่วนกลาง + หมวดที่คุณสร้างเอง</p>
+    // ผู้ใช้ใหม่เปิดไว้ให้เห็นเลย ผู้ใช้เก่าที่มาแก้งบพับไว้ — ส่วนใหญ่แค่ปรับตัวเลข
+    <details open={!setupBudgetOnly} className={`${card} group`}>
+      <summary className="flex items-center justify-between gap-3 px-5 min-h-14 cursor-pointer list-none select-none">
+        <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <Plus size={18} className="text-primary-ink" aria-hidden="true" />
+          เพิ่มหมวดหมู่ใหม่
+        </span>
+        <ChevronDown
+          size={18}
+          className="text-ink-mute transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
 
-      <div className="flex flex-wrap gap-2 mb-6">
-        {categories.map((cat) => (
-          <span
-            key={cat.id}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-50 border border-gray-100 text-sm text-gray-700"
-          >
-            {cat.icon} {cat.name}
-          </span>
-        ))}
-      </div>
-
-      <div className="border-t border-gray-100 pt-5 space-y-3">
-        <h3 className="text-sm font-semibold text-gray-700">➕ เพิ่มหมวดหมู่ใหม่</h3>
-        <div className="grid grid-cols-8 gap-1.5">
+      <div className="border-t border-hairline px-5 py-4 space-y-3">
+        <div className="grid grid-cols-8 sm:grid-cols-16 gap-1.5" role="group" aria-label="ไอคอน">
           {ICON_OPTIONS.map((icon) => (
             <button
               key={icon}
@@ -48,136 +105,98 @@ const CategoryPanel = ({ onboarding }) => {
               aria-label={`เลือกไอคอน ${icon}`}
               aria-pressed={newCategory.icon === icon}
               onClick={() => setNewCategory((c) => ({ ...c, icon }))}
-              className={`aspect-square rounded-lg text-lg flex items-center justify-center transition ${
+              className={`aspect-square rounded-card text-lg flex items-center justify-center transition ${
                 newCategory.icon === icon
                   ? "bg-primary-soft ring-2 ring-primary"
-                  : "bg-gray-50 hover:bg-gray-100"
+                  : "bg-[#f5f5f5] hover:bg-gray-100"
               }`}
             >
               {icon}
             </button>
           ))}
         </div>
-        <input
-          className={input}
-          aria-label="ชื่อหมวดหมู่ใหม่"
-          value={newCategory.name}
-          onChange={(e) => setNewCategory((c) => ({ ...c, name: e.target.value }))}
-          placeholder="ชื่อหมวดหมู่ เช่น ค่าเช่า"
-        />
-        <select
-          className={input}
-          aria-label="หมวดแม่ของหมวดใหม่"
-          value={newCategory.parentId ?? ""}
-          onChange={(e) =>
-            setNewCategory((c) => ({
-              ...c,
-              parentId: e.target.value ? parseInt(e.target.value) : null,
-            }))
-          }
-        >
-          <option value="">หมวดหมู่หลัก (ไม่มีหมวดแม่)</option>
-          {categories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              อยู่ใต้ {cat.icon} {cat.name}
-            </option>
-          ))}
-        </select>
-        {addCategoryError && <p className="text-sm text-red-600">⚠️ {addCategoryError}</p>}
+        <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input
+            className={field}
+            aria-label="ชื่อหมวดหมู่ใหม่"
+            value={newCategory.name}
+            onChange={(e) => setNewCategory((c) => ({ ...c, name: e.target.value }))}
+            placeholder="ชื่อหมวดหมู่ เช่น ค่าเช่า"
+          />
+          <select
+            className={field}
+            aria-label="หมวดแม่ของหมวดใหม่"
+            value={newCategory.parentId ?? ""}
+            onChange={(e) =>
+              setNewCategory((c) => ({
+                ...c,
+                parentId: e.target.value ? parseInt(e.target.value) : null,
+              }))
+            }
+          >
+            <option value="">หมวดหมู่หลัก (ไม่มีหมวดแม่)</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                อยู่ใต้ {cat.icon} {cat.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={addCategory}
+            disabled={addingCategory}
+            className="min-h-11 px-4 whitespace-nowrap rounded-card border border-primary text-primary-ink font-semibold text-sm hover:bg-primary-soft transition disabled:opacity-50"
+          >
+            {addingCategory ? "กำลังเพิ่ม..." : `${newCategory.icon} เพิ่ม`}
+          </button>
+        </div>
+        {addCategoryError && (
+          <p role="alert" className="text-sm text-red-600">
+            ⚠️ {addCategoryError}
+          </p>
+        )}
         {addCategorySuccess && <p className="text-sm text-primary-ink">✅ {addCategorySuccess}</p>}
-        <button
-          type="button"
-          onClick={addCategory}
-          disabled={addingCategory}
-          className="w-full py-2.5 rounded-xl border-2 border-primary text-primary-ink font-semibold text-sm hover:bg-primary-soft transition disabled:opacity-50"
-        >
-          {addingCategory ? "กำลังเพิ่ม..." : `${newCategory.icon} เพิ่มหมวดหมู่`}
-        </button>
       </div>
-    </section>
-  );
-};
-
-const BudgetPanel = ({ onboarding }) => {
-  const { categories, budgets, loading, setBudget } = onboarding;
-
-  return (
-    <section className={card}>
-      <h2 className="text-lg font-bold text-gray-800">💰 งบประมาณรายเดือน</h2>
-      <p className="text-sm text-gray-500 mt-1 mb-5">
-        ใส่เฉพาะหมวดที่ต้องการคุมงบ ปล่อยว่างได้ — จดนิดจะแจ้งเตือนเมื่อใกล้ครบงบ
-      </p>
-
-      {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="animate-pulse h-12 bg-gray-100 rounded-xl" />
-          ))}
-        </div>
-      ) : (
-        <div className="divide-y divide-gray-50">
-          {categories.map((cat) => (
-            <label key={cat.id} className="flex items-center justify-between gap-4 py-3">
-              <span className="flex items-center gap-3 text-sm font-medium text-gray-700">
-                <span className="w-9 h-9 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center text-lg">
-                  {cat.icon}
-                </span>
-                {cat.name}
-              </span>
-              <span className="relative w-40 shrink-0">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
-                  ฿
-                </span>
-                <input
-                  type="number"
-                  min="0"
-                  aria-label={`งบของ ${cat.name} (บาท)`}
-                  inputMode="decimal"
-                  value={budgets[cat.id] ?? ""}
-                  onChange={(e) => setBudget(cat.id, e.target.value)}
-                  placeholder="0"
-                  className={`${input} pl-7 text-right font-semibold`}
-                />
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-    </section>
+    </details>
   );
 };
 
 const SummaryPanel = ({ onboarding }) => {
-  const { categories, budgets, hasBudget, saveResults, saving, saved, confirmError, confirm } =
-    onboarding;
+  const {
+    categories,
+    budgets,
+    hasBudget,
+    saveResults,
+    saving,
+    saved,
+    confirmError,
+    confirm,
+    setupBudgetOnly,
+  } = onboarding;
   const entries = budgetEntries(budgets);
   const catMap = Object.fromEntries(categories.map((c) => [String(c.id), c]));
   const total = entries.reduce((sum, [, value]) => sum + parseFloat(value), 0);
 
   return (
     <aside className="space-y-4">
-      <div className="bg-linear-to-br from-primary to-primary-deep p-6 rounded-2xl text-on-primary shadow-xl shadow-primary-soft-strong/30">
-        <p className="text-xs uppercase tracking-wider opacity-80 font-semibold mb-1">
-          งบรวมต่อเดือน
+      <div className={`${card} p-5`}>
+        <p className="text-sm text-ink-mute">รวมงบต่อเดือน</p>
+        <p className="text-3xl font-bold text-ink tracking-tight mt-1">฿{money(total)}</p>
+        <p className="text-sm text-ink-mute mt-1">
+          {entries.length > 0 ? `ตั้งงบ ${entries.length} หมวด` : "ยังไม่ได้ตั้งงบหมวดไหน"}
         </p>
-        <p className="text-3xl font-bold tracking-tight">฿{money(total)}</p>
-        <p className="text-xs opacity-80 mt-1">{entries.length} หมวดที่ตั้งงบ</p>
-      </div>
 
-      <div className={card}>
-        {entries.length === 0 ? (
-          <p className="text-sm text-gray-400 text-center py-4">ยังไม่ได้ใส่งบหมวดไหน</p>
-        ) : (
-          <ul className="space-y-2 mb-4">
+        {entries.length > 0 && (
+          <ul className="mt-4 pt-4 border-t border-hairline space-y-2 max-h-72 overflow-y-auto">
             {entries.map(([categoryId, amount]) => {
               const cat = catMap[categoryId];
               const result = saveResults[categoryId];
               return (
-                <li key={categoryId} className="flex items-center justify-between text-sm">
-                  <span className="text-gray-600">
+                <li key={categoryId} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-ink truncate">
                     {cat?.icon} {cat?.name ?? categoryId}
                   </span>
-                  <span className="font-semibold text-gray-800">
+                  <span className="font-semibold text-ink whitespace-nowrap">
                     ฿{money(amount)}
                     {result && (result.success ? " ✅" : " ❌")}
                   </span>
@@ -187,16 +206,33 @@ const SummaryPanel = ({ onboarding }) => {
           </ul>
         )}
 
-        {confirmError && <p className="text-sm text-red-600 mb-3">{confirmError}</p>}
+        {confirmError && (
+          <p role="alert" className="text-sm text-red-600 mt-4">
+            {confirmError}
+          </p>
+        )}
 
         <button
           type="button"
           onClick={confirm}
           disabled={!hasBudget || saving || saved}
-          className="w-full py-3 rounded-xl font-bold text-on-primary bg-primary hover:bg-primary-deep transition shadow-sm disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none"
+          className="w-full min-h-12 mt-5 rounded-card font-bold text-on-primary bg-primary hover:bg-primary-deep transition disabled:bg-gray-200 disabled:text-gray-400"
         >
-          {saving ? "กำลังบันทึก..." : saved ? "✅ บันทึกแล้ว" : "บันทึกงบประมาณ"}
+          {saving
+            ? "กำลังบันทึก..."
+            : saved
+              ? "✅ บันทึกแล้ว"
+              : setupBudgetOnly
+                ? "บันทึกงบ"
+                : "ยืนยัน & เริ่มใช้งาน"}
         </button>
+      </div>
+
+      <div className="bg-primary-soft p-4 rounded-card flex items-start gap-3">
+        <Bell size={18} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden="true" />
+        <p className="text-sm text-primary-ink">
+          จดนิดจะแจ้งเตือนเมื่อใช้เงินในแต่ละหมวดใกล้ครบงบที่ตั้งไว้
+        </p>
       </div>
     </aside>
   );
@@ -204,30 +240,28 @@ const SummaryPanel = ({ onboarding }) => {
 
 export const WebOnboarding = ({ userId }) => {
   const onboarding = useOnboarding(userId);
+  const month = new Date().toLocaleDateString("th-TH", { month: "long" });
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-          {onboarding.setupBudgetOnly ? "แก้ไขงบประมาณ" : "ตั้งค่าเริ่มต้น 🚀"}
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mb-6">
+        <h1 className="text-3xl font-bold text-ink tracking-tight">
+          {onboarding.setupBudgetOnly ? "ตั้งงบประมาณ" : "ตั้งค่าเริ่มต้น"}
         </h1>
-        <p className="text-sm text-gray-500 mt-1">
+        <p className="text-sm text-ink-mute mt-1">
           {onboarding.setupBudgetOnly
-            ? "ปรับงบรายเดือน หรือเพิ่มหมวดหมู่ใหม่แล้วตั้งงบได้ในหน้าเดียว"
-            : "เลือกหมวดหมู่และตั้งงบประมาณรายเดือนก่อนเริ่มจดรายการ"}
+            ? `งบรายเดือนของ${month} แก้ตัวเลขแล้วกดบันทึก หมวดที่ไม่ต้องการคุมงบปล่อยว่างได้`
+            : "ใส่งบต่อเดือนของหมวดที่ต้องการคุม หมวดที่ไม่ต้องการปล่อยว่างได้ แล้วกดยืนยันเพื่อเริ่มจด"}
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* จอแคบเรียง งบ → สรุป+ปุ่มบันทึก → หมวด เพื่อให้ปุ่มบันทึกไม่ไปอยู่ท้ายฟอร์มเพิ่มหมวด */}
-        <div className="order-3 lg:order-none lg:col-span-4">
-          <CategoryPanel onboarding={onboarding} />
-        </div>
-        <div className="order-1 lg:order-none lg:col-span-5">
-          <BudgetPanel onboarding={onboarding} />
+        <div className="lg:col-span-8 space-y-4">
+          <BudgetList onboarding={onboarding} />
+          <AddCategory onboarding={onboarding} />
         </div>
         {/* sticky ต้องอยู่ที่ grid item เอง (items-start ทำให้ความสูงเท่าเนื้อหา) — top-24 พ้น navbar h-16 */}
-        <div className="order-2 lg:order-none lg:col-span-3 lg:sticky lg:top-24">
+        <div className="lg:col-span-4 lg:sticky lg:top-24">
           <SummaryPanel onboarding={onboarding} />
         </div>
       </div>

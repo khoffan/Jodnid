@@ -84,7 +84,7 @@ export default function WebPage() {
           element={
             // มือถือ = stepper ทีละขั้น, จอคอม = หน้าเดียว (logic เดียวกันใน useOnboarding)
             window.matchMedia("(max-width: 767px)").matches ? (
-              <div className="px-5 pt-8 pb-28 bg-white min-h-screen">
+              <div className="px-5 pt-6 bg-white min-h-screen">
                 <MobileOnboarding userId={userId} />
               </div>
             ) : (

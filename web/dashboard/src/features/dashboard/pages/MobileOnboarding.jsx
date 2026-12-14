@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { Bell } from "lucide-react";
 import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboarding";
 
 // ---------------------------------------------------------------------------
@@ -68,18 +69,22 @@ export const MobileOnboarding = ({ userId }) => {
         </button>
       )}
       {/* ── Header & mode toggle ── */}
-      <div className="flex items-center justify-between mb-6 mt-2">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">ตั้งค่าเริ่มต้น 🚀</h1>
-          <p className="text-gray-500 text-sm mt-1">
-            {setupBudgetOnly ? "ตั้งงบประมาณของคุณ" : "ตั้งงบประมาณและหมวดหมู่ของคุณ"}
+      <div className="flex items-start justify-between gap-3 mb-5 mt-2">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-ink">
+            {setupBudgetOnly ? "ตั้งงบประมาณ" : "ตั้งค่าเริ่มต้น"}
+          </h1>
+          <p className="text-ink-mute text-sm mt-1">
+            {setupBudgetOnly
+              ? `งบรายเดือนของ${new Date().toLocaleDateString("th-TH", { month: "long" })} แก้แล้วกดบันทึก`
+              : "ตั้งงบประมาณและหมวดหมู่ของคุณ"}
           </p>
         </div>
         {!setupBudgetOnly && (
           <div className="flex items-center bg-gray-100 rounded-full p-1 gap-1">
             <button
               onClick={() => setMode("quick")}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition-all ${
+              className={`whitespace-nowrap min-h-9 px-3 py-1.5 rounded-full text-sm font-medium transition-all ${
                 mode === "quick" ? "bg-white text-primary-ink shadow-sm" : "text-gray-500"
               }`}
             >
@@ -87,8 +92,8 @@ export const MobileOnboarding = ({ userId }) => {
             </button>
             <button
               onClick={() => setMode("strict")}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition-all ${
-                mode === "strict" ? "bg-white text-blue-600 shadow-sm" : "text-gray-500"
+              className={`whitespace-nowrap min-h-9 px-3 py-1.5 rounded-full text-sm font-medium transition-all ${
+                mode === "strict" ? "bg-white text-ink shadow-sm" : "text-gray-500"
               }`}
             >
               📋 ครบถ้วน
@@ -101,7 +106,7 @@ export const MobileOnboarding = ({ userId }) => {
       {!setupBudgetOnly && (
         <div
           className={`mb-5 px-4 py-2.5 rounded-2xl text-xs font-medium flex items-center gap-2 ${
-            mode === "strict" ? "bg-blue-50 text-blue-700" : "bg-primary-soft text-primary-ink"
+            mode === "strict" ? "bg-canvas-soft text-ink-secondary" : "bg-primary-soft text-primary-ink"
           }`}
         >
           {mode === "strict" ? (
@@ -112,8 +117,8 @@ export const MobileOnboarding = ({ userId }) => {
         </div>
       )}
 
-      {/* ── Stepper ── */}
-      <div className="flex items-center mb-8">
+      {/* ── Stepper (ผู้ใช้เก่ามีขั้นเดียว ไม่ต้องแสดง) ── */}
+      <div className={`${setupBudgetOnly ? "hidden" : "flex"} items-center mb-8`}>
         {activeStepLabels.map((label, i) => (
           <div key={i} className="flex items-center flex-1 last:flex-none">
             <button
@@ -156,6 +161,7 @@ export const MobileOnboarding = ({ userId }) => {
             budgets={budgets}
             loading={loading}
             onInputChange={setBudget}
+            showTitle={!setupBudgetOnly}
           />
         )}
         {!setupBudgetOnly && step === STEP.CATEGORIES && (
@@ -184,8 +190,16 @@ export const MobileOnboarding = ({ userId }) => {
       </div>
 
       {/* ── Fixed footer nav ── */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 px-4 pb-6 pt-3 z-10">
+      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] z-10">
         <div className="max-w-lg mx-auto space-y-2">
+          {step === STEP.BUDGET && (
+            <p className="flex justify-between text-sm">
+              <span className="text-ink-mute">รวมงบต่อเดือน</span>
+              <span className="font-bold text-ink">
+                ฿{budgetEntries(budgets).reduce((sum, [, v]) => sum + parseFloat(v), 0).toLocaleString("th-TH")}
+              </span>
+            </p>
+          )}
           {/* Quick-mode skip link */}
           {!setupBudgetOnly && mode === "quick" && step === STEP.BUDGET && hasBudget && (
             <div className="text-center">
@@ -217,7 +231,7 @@ export const MobileOnboarding = ({ userId }) => {
                   }
                   goTo(step + 1);
                 }}
-                className="flex-1 py-3.5 rounded-2xl font-bold bg-primary hover:bg-primary-deep text-on-primary shadow-lg transition-all active:scale-95"
+                className="flex-1 min-h-12 py-3 rounded-2xl font-bold bg-primary hover:bg-primary-deep text-on-primary transition-all active:scale-95"
               >
                 ถัดไป →
               </button>
@@ -225,18 +239,28 @@ export const MobileOnboarding = ({ userId }) => {
               <button
                 onClick={confirm}
                 disabled={!canConfirm || saving || saved}
-                className={`flex-1 py-3.5 rounded-2xl font-bold shadow-lg transition-all text-lg ${
+                className={`flex-1 min-h-12 py-3 rounded-2xl font-bold transition-all text-lg ${
                   !canConfirm || saving || saved
                     ? "bg-gray-200 text-gray-400 cursor-not-allowed"
                     : "bg-primary hover:bg-primary-deep text-on-primary active:scale-95"
                 }`}
               >
-                {saving ? "กำลังบันทึก..." : saved ? "✅ บันทึกแล้ว!" : "ยืนยัน & เริ่มเลย!"}
+                {saving
+                  ? "กำลังบันทึก..."
+                  : saved
+                    ? "✅ บันทึกแล้ว!"
+                    : setupBudgetOnly
+                      ? "บันทึกงบ"
+                      : "ยืนยัน & เริ่มเลย!"}
               </button>
             )}
           </div>
 
-          {confirmError && <p className="text-xs text-center text-red-600">{confirmError}</p>}
+          {confirmError && (
+            <p role="alert" className="text-sm text-center text-red-600">
+              {confirmError}
+            </p>
+          )}
 
           {/* strict-mode checklist hint on review step */}
           {!setupBudgetOnly && mode === "strict" && step === STEP.REVIEW && !canConfirm && (
@@ -254,43 +278,68 @@ export const MobileOnboarding = ({ userId }) => {
 // ---------------------------------------------------------------------------
 // Step 1 — Set Budget
 // ---------------------------------------------------------------------------
-const SetBudgetStep = ({ categories, budgets, loading, onInputChange }) => (
+const SetBudgetStep = ({ categories, budgets, loading, onInputChange, showTitle }) => (
   <div>
-    <div className="mb-5">
-      <h2 className="text-xl font-bold text-gray-800">💰 ตั้งงบประมาณ</h2>
-      <p className="text-sm text-gray-500 mt-1">
-        ระบุงบในแต่ละหมวดหมู่ที่ต้องการ (ปล่อยว่างได้ถ้าไม่ต้องการ)
-      </p>
-    </div>
+    {showTitle && (
+      <div className="mb-4">
+        <h2 className="text-xl font-bold text-ink">ตั้งงบประมาณ</h2>
+        <p className="text-sm text-ink-mute mt-1">
+          ใส่งบต่อเดือนของหมวดที่ต้องการ หมวดที่ไม่ต้องการคุมงบปล่อยว่างได้
+        </p>
+      </div>
+    )}
 
     {loading ? (
-      <div className="space-y-4">
+      <div className="space-y-2">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="animate-pulse h-16 bg-gray-100 rounded-2xl" />
+          <div key={i} className="animate-pulse h-16 bg-gray-100 rounded-card" />
         ))}
       </div>
     ) : (
       <div className="space-y-4">
-        {categories.map((cat) => (
-          <div key={cat.id} className="border-b border-gray-100 pb-4">
-            <label className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
-              <span>{cat.icon}</span>
-              {cat.name} (บาท)
-            </label>
-            <input
-              type="number"
-              value={budgets[cat.id] ?? ""}
-              onChange={(e) => onInputChange(cat.id, e.target.value)}
-              placeholder="0"
-              min="0"
-              className="w-full text-2xl font-bold py-2 bg-transparent focus:outline-none placeholder:text-gray-200 transition-colors"
-            />
-          </div>
-        ))}
+        <ul className="bg-white border border-hairline rounded-panel divide-y divide-hairline">
+          {categories.map((cat) => {
+            const id = `budget-${cat.id}`;
+            const filled = parseFloat(budgets[cat.id]) > 0;
+            return (
+              <li key={cat.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span
+                  className="size-10 shrink-0 rounded-card bg-[#f5f5f5] flex items-center justify-center text-lg"
+                  aria-hidden="true"
+                >
+                  {cat.icon}
+                </span>
+                <label htmlFor={id} className="flex-1 min-w-0 text-[15px] leading-snug font-semibold text-ink">
+                  {cat.name}
+                </label>
+                <div
+                  className={`flex items-center w-28 shrink-0 min-h-11 px-3 rounded-card border focus-within:ring-2 focus-within:ring-primary ${
+                    filled ? "border-primary-soft-strong bg-primary-soft" : "border-hairline-strong bg-white"
+                  }`}
+                >
+                  <span className="text-sm text-ink-mute" aria-hidden="true">
+                    ฿
+                  </span>
+                  <input
+                    id={id}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    value={budgets[cat.id] ?? ""}
+                    onChange={(e) => onInputChange(cat.id, e.target.value)}
+                    placeholder="ไม่ตั้ง"
+                    aria-label={`งบ${cat.name}ต่อเดือน (บาท)`}
+                    className="w-full min-w-0 text-right text-base font-bold bg-transparent focus:outline-none placeholder:font-normal placeholder:text-ink-faint"
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
 
-        <div className="bg-blue-50 p-4 rounded-2xl flex items-start gap-3">
-          <span className="text-xl">💡</span>
-          <p className="text-sm text-blue-700">
+        <div className="bg-primary-soft p-3.5 rounded-card flex items-start gap-3">
+          <Bell size={18} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden="true" />
+          <p className="text-sm text-primary-ink">
             จดนิดจะแจ้งเตือนเมื่อใช้เงินในแต่ละหมวดใกล้ครบงบที่ตั้งไว้
           </p>
         </div>

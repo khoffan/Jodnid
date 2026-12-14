@@ -12,6 +12,22 @@
 
 ---
 
+## 2026-12-14 11:51 (+07) — ปุ่มลบบัญชีและข้อมูลทั้งหมด (`DELETE /api/user/me`, หน้า `/account`)
+
+- `DBManagerUsers.delete_user_account()` ลบ 11 ตารางที่มี `user_id` ใน transaction เดียว (ลูกก่อนแม่),
+  รูปใบเสร็จลบเป็น BackgroundTasks (`Utilities.delete_user_images` — Cloudinary prefix `jodnid/<user_id>/`
+  หรือ `uploads/<user_id>` ตอน TEST_MODE), log การลบไม่มี `user_id`
+- TestClient + SQLite (เปิด `pragma foreign_keys=ON` ให้เหมือน Postgres): ไม่มี cookie → 401; ลบ → 200 +
+  cookie ถูกล้าง; ลบซ้ำ → 401; U_A เหลือ 0 ทุกตาราง, U_B ครบ, หมวดกลางอยู่; `uploads/U_A` หาย `uploads/U_B` อยู่
+- `verify_pipeline.py` เพิ่มหัวข้อ "ลบบัญชี" (ตรวจทั้งพฤติกรรม และ FAIL ถ้ามีตาราง `user_id` ใหม่ที่ไม่ได้ลบ)
+  → **54/54**
+- e2e ใน Chromium 390px (uvicorn + vite จริง): เมนูมือถือมี "บัญชีของฉัน"; ปุ่มยืนยัน disabled จนพิมพ์
+  "ลบบัญชี" ตรง; Esc ปิดได้และล้างช่อง; ลบแล้วไป `/login` พร้อม "✅ ลบบัญชีและข้อมูลทั้งหมดเรียบร้อยแล้ว",
+  cookie + localStorage ว่าง, DB เหลือแค่แถว log `account_delete` (user_id = None), ไม่มี page error
+- dashboard lint (ไฟล์ที่แตะ) + build ผ่าน; landing lint + build ผ่าน
+- **ยังไม่ได้ทดสอบ** การลบรูปบน Cloudinary จริง (ต้องใช้ key production) — หลัง deploy ให้ลองลบบัญชีทดสอบที่มีรูป
+  แล้วดูใน Cloudinary ว่าโฟลเดอร์หาย และหน้า log ของ admin มีแถว "ลบรูปใบเสร็จบน Cloudinary N รูป"
+
 ## 2026-12-14 09:17 (+07) — log ครบทุกจุด: error จริงเข้า SystemLog พร้อม stack trace
 
 - `index.py` มี exception handler กลาง → 500 ทุกตัวลง `SystemLog` (module `unhandled`)

@@ -52,6 +52,8 @@ const signedOut = { isAuth: false, isOnboarded: true, user: null, userId: null }
 export const useWebAuthStore = create((set, get) => ({
   ...signedOut,
   error: null,
+  // ข้อความแจ้งบนหน้า login หลังทำบางอย่างสำเร็จ (เช่น ลบบัญชีแล้ว)
+  notice: null,
   // รหัสยืนยันที่ PWA แสดงระหว่างรอผู้ใช้ login ใน Safari
   handoffCode: readHandoff()?.code ?? null,
   // เริ่มที่ true: ยังไม่รู้ผล /api/user/me — ไม่งั้น AuthGuard พาไป /login ก่อน initApp ทำงาน (deep link หาย)
@@ -271,6 +273,29 @@ export const useWebAuthStore = create((set, get) => ({
     localStorage.removeItem(LAST_USER_KEY);
     localStorage.removeItem(HANDOFF_KEY);
     set({ ...signedOut, loading: false, error: null, handoffCode: null });
+  },
+
+  // ลบบัญชีและข้อมูลทั้งหมดฝั่ง server (cookie session ถูกลบมากับ response)
+  // ผู้เรียกต้องปิดแจ้งเตือนก่อน (ตอน session ยังใช้ได้) และล้างข้อมูลรายการในเครื่องเอง
+  deleteAccount: async () => {
+    try {
+      await api.delete("/api/user/me");
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.detail || "⚠️ ลบบัญชีไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+      };
+    }
+    localStorage.removeItem(LAST_USER_KEY);
+    localStorage.removeItem(HANDOFF_KEY);
+    set({
+      ...signedOut,
+      loading: false,
+      error: null,
+      handoffCode: null,
+      notice: "✅ ลบบัญชีและข้อมูลทั้งหมดเรียบร้อยแล้ว",
+    });
+    return { success: true };
   },
 }));
 

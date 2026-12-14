@@ -1664,6 +1664,92 @@ def _():
     return f"ตรวจ {calls} จุด"
 
 
+
+@check("ลบบัญชี: ทุกตารางที่มี user_id ถูกลบครบ ไม่แตะผู้ใช้อื่นและหมวดกลาง แม้บังคับ foreign key")
+def _():
+    import inspect
+    from datetime import datetime
+
+    from sqlalchemy import event
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import Session, SQLModel, create_engine, func, select
+
+    import model.models as m
+    from model.db import DBManagerUsers
+
+    # กันลืม: เพิ่มตารางใหม่ที่มี user_id แล้วไม่ได้ใส่ใน delete_user_account = FAIL ทันที
+    src = inspect.getsource(DBManagerUsers.delete_user_account)
+    owned = [
+        mapper.class_.__name__
+        for mapper in SQLModel._sa_registry.mappers
+        if {"user_id", "line_user_id"} & set(mapper.columns.keys())
+    ]
+    missing = [name for name in owned if name not in src]
+    assert not missing, f"ตารางที่มี user_id แต่ไม่ถูกลบตอนลบบัญชี: {missing}"
+
+    # Postgres บังคับ foreign key — เปิดใน SQLite ด้วยเพื่อตรวจลำดับการลบ
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    event.listen(engine, "connect", lambda conn, _r: conn.execute("pragma foreign_keys=ON"))
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        glob = m.Categories(name="อาหาร")
+        s.add(glob)
+        s.commit()
+        for uid in ("U_A", "U_B"):
+            s.add(m.Users(line_user_id=uid))
+            s.commit()
+            parent = m.Categories(name=f"แม่{uid}", user_id=uid)
+            s.add(parent)
+            s.commit()
+            child = m.Categories(name=f"ลูก{uid}", user_id=uid, parent_id=parent.id)
+            s.add(child)
+            s.commit()
+            s.add(m.CategoryMapping(alias_name=f"alias{uid}", category_id=child.id))
+            att = m.Attachments(file_path="p", user_id=uid)
+            s.add(att)
+            s.commit()
+            s.add(
+                m.Transactions(
+                    amount=1, item_name="x", user_id=uid, category_id=child.id, attachment_id=att.id
+                )
+            )
+            s.add(m.TempTransactions(user_id=uid, attachment_id=att.id))
+            s.add(m.UserBudget(user_id=uid, category_id=glob.id, amount=1, month=1, year=2026))
+            s.add(
+                m.RecurringTransaction(
+                    user_id=uid, item_name="r", amount=1, category="อาหาร", day_of_month=1
+                )
+            )
+            s.add(m.PushSubscription(user_id=uid, endpoint=f"e{uid}", p256dh="p", auth="a"))
+            s.add(m.SystemLog(level="INFO", module="ocr_pipeline", message="m", user_id=uid))
+            s.add(
+                m.LoginHandoff(
+                    id=f"h{uid}", claim_hash="c", code="1234", user_id=uid,
+                    expires_at=datetime(2099, 1, 1),
+                )
+            )
+            s.commit()
+            DBManagerUsers.create_web_session(s, uid)
+
+        counts = DBManagerUsers.delete_user_account(s, "U_A")
+        assert counts is not None, "ลบไม่สำเร็จ (ดู log account_delete)"
+        assert DBManagerUsers.delete_user_account(s, "U_A") is None, "ลบซ้ำต้องได้ None"
+
+        def left(model, uid):
+            key = model.line_user_id if model is m.Users else model.user_id
+            return s.exec(select(func.count()).select_from(model).where(key == uid)).one()
+
+        models = [getattr(m, name) for name in owned]
+        gone = {x.__name__: left(x, "U_A") for x in models}
+        kept = {x.__name__: left(x, "U_B") for x in models}
+        assert all(n == 0 for n in gone.values()), gone
+        assert all(n >= 1 for n in kept.values()), kept
+        assert s.get(m.Categories, glob.id), "หมวดกลางหาย"
+    return f"ลบครบ {len(owned)} ตาราง, U_B ยังอยู่ครบ, หมวดกลางไม่หาย"
+
+
 def main() -> int:
     passed = sum(1 for _n, ok, _d in RESULTS if ok)
     width = max(len(name) for name, _ok, _d in RESULTS)

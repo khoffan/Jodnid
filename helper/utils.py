@@ -1,10 +1,13 @@
 import io
 import os
+import re
+import shutil
 from datetime import datetime
 from functools import lru_cache
 from io import BytesIO
 from typing import List, Optional
 
+import cloudinary.api
 import cloudinary.uploader
 from fastapi import HTTPException, status
 from PIL import Image, ImageEnhance, ImageOps
@@ -26,7 +29,55 @@ cloudinary.config(
 )
 
 
+# LINE user id เป็น "U" + hex 32 ตัว — ตรวจก่อนใช้เป็น prefix/โฟลเดอร์ที่จะลบ
+# กันค่าแปลก (ว่าง, มี "/" หรือ "..") ลบเกินโฟลเดอร์ของผู้ใช้คนนั้น
+_SAFE_USER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
 class Utilities:
+    @staticmethod
+    def delete_user_images(user_id: str) -> None:
+        """ลบรูปใบเสร็จทั้งหมดของผู้ใช้ (หลังลบบัญชี) — ที่เดียวกับที่ save_receipt_image เก็บไว้
+
+        รันเป็น BackgroundTasks: พังก็ไม่กระทบการลบบัญชีที่ commit ไปแล้ว
+        แต่ log ERROR ไว้ให้ admin ลบรูปที่ค้างเอง
+        """
+        logger = get_logger()
+        if not _SAFE_USER_ID.match(user_id or ""):
+            logger.error(
+                module="account_delete", message="ข้ามการลบรูป: user_id ไม่อยู่ในรูปแบบที่ปลอดภัย"
+            )
+            return
+        try:
+            if not is_test_mode:
+                # public_id = jodnid/<user_id>/<วันที่>/<image_id> (ดู save_receipt_image)
+                prefix = f"jodnid/{user_id}/"
+                deleted = 0
+                while True:
+                    # ลบได้ครั้งละไม่เกิน 1000 รูป — วนจนไม่เหลือ
+                    res = cloudinary.api.delete_resources_by_prefix(prefix, resource_type="image")
+                    batch = len(res.get("deleted", {}))
+                    deleted += batch
+                    if not res.get("partial") or batch == 0:
+                        break
+                logger.info(
+                    module="account_delete",
+                    message=f"ลบรูปใบเสร็จบน Cloudinary {deleted} รูป",
+                )
+            else:
+                target_dir = os.path.join("uploads", user_id)
+                if os.path.isdir(target_dir):
+                    shutil.rmtree(target_dir)
+        except Exception as e:
+            # ไม่ผูก user_id กับ log (บัญชีถูกลบแล้ว)
+            # ใส่ prefix ใน payload ให้ admin ตามลบรูปที่ค้าง
+            # ลบรูปเสร็จแล้วให้ลบ log แถวนี้ทิ้งด้วย
+            logger.error(
+                module="account_delete",
+                message=f"delete_user_images failed: {e}",
+                payload={"cloudinary_prefix": f"jodnid/{user_id}/"},
+            )
+
     @staticmethod
     def save_receipt_image(user_id: str, image_id: str, image_bytes: bytes):
         """

@@ -137,6 +137,9 @@ npm run build && npm run lint
   (`current_spent` เป็นยอดสะสมแบบ denormalized; `undo_transaction` ทำย้อนกลับพร้อม clamp ที่ 0;
   `sync_user_budgets()` คือเครื่องมือซ่อมเมื่อค่าเพี้ยน — **ห้ามเรียกจากเส้นทางอ่านข้อมูล** ใช้ผ่านปุ่มในหน้าผู้ใช้
   ของ admin หรือ cron `POST /api/cron/sync-budgets` เท่านั้น)
+- **ตารางใหม่ที่มี `user_id`** → ต้องเพิ่มใน `DBManagerUsers.delete_user_account()` (ปุ่มลบบัญชีในหน้า
+  `/account`) ลำดับตารางลูกก่อนแม่ — `verify_pipeline.py` FAIL ถ้าลืม; แก้เรื่องข้อมูลที่เก็บเมื่อไหร่ แก้หน้า
+  `/privacy` ของ landing ด้วย
 - **ตัดงบที่ parent category** → `category.parent_id or category.id` เสมอ เพื่อให้ sub-category รวมยอดขึ้นแม่
 - **เลือกรายการที่จะบันทึก** → ใช้ `select_billable_items(transactions, grand_total)`
   ([model/db/billable.py](model/db/billable.py)) **ที่เดียวเท่านั้น** ห้ามเขียนเงื่อนไข

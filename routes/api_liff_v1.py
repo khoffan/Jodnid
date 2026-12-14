@@ -295,6 +295,28 @@ class LiffApi:
             response.delete_cookie(SESSION_COOKIE, path="/")
             return {"success": True}
 
+        # ปุ่ม "ลบบัญชีผู้ใช้งาน" ในหน้าบัญชี — ลบข้อมูลทุกตาราง แล้วลบรูปใบเสร็จเป็นงานเบื้องหลัง
+        # ใช้ user id จาก session เท่านั้น ไม่รับ user_id จาก client
+        @router.delete("/user/me")
+        def delete_my_account(
+            response: Response,
+            background_tasks: BackgroundTasks,
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            counts = DBManagerUsers.delete_user_account(db, user_id)
+            if counts is None:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="⚠️ ลบบัญชีไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+                )
+            background_tasks.add_task(Utilities.delete_user_images, user_id)
+            response.delete_cookie(SESSION_COOKIE, path="/")
+            # ไม่ใส่ user_id — log ต้องไม่ผูกกับบัญชีที่ผู้ใช้สั่งลบ เก็บแค่จำนวนไว้ดูภาพรวม
+            logger.info(module="account_delete", message="ผู้ใช้ลบบัญชี", payload=counts)
+            return {"success": True, "message": "✅ ลบบัญชีและข้อมูลทั้งหมดเรียบร้อยแล้ว"}
+
         @router.post("/user/onboarded")
         def set_user_onboarded(
             user: dict = Depends(get_current_user),

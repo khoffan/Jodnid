@@ -4,7 +4,7 @@ import { useWebAuthStore } from "../store/web_auth.store";
 import { homePath } from "../../../../common/lib/homePath";
 
 export default function LoginPage() {
-  const { login, error, loading, isAuth, handoffCode, claimHandoff, cancelHandoff } =
+  const { login, error, loading, isAuth, handoffCode, claimHandoff, cancelHandoff, notice } =
     useWebAuthStore();
   const [notYet, setNotYet] = useState(false);
 
@@ -63,6 +63,13 @@ export default function LoginPage() {
           สมุดบัญชีอัจฉริยะ บันทึกรายรับ-รายจ่ายของคุณได้ทุกที่ทุกเวลา
         </p>
       </div>
+
+      {/* เช่น หลังลบบัญชี */}
+      {notice && (
+        <p role="status" className="w-full max-w-sm mb-4 p-3 rounded-xl bg-primary-soft text-primary-ink text-sm text-center">
+          {notice}
+        </p>
+      )}
 
       {/* การ์ด Login */}
       <div className="w-full max-w-sm bg-white border border-gray-100 rounded-3xl p-8 shadow-xl flex flex-col items-center">

@@ -15,6 +15,7 @@ import { homePath } from "../common/lib/homePath";
 import { usePushStore } from "../features/webapp/push/store/push.store";
 import { RecurringPage } from "../features/webapp/recurring/pages/RecurringPage";
 import { TrendsPage } from "../features/webapp/trends/pages/TrendsPage";
+import { AccountPage } from "../features/webapp/account/pages/AccountPage";
 import { useWebAuthStore } from "../features/webapp/auth/store/web_auth.store";
 import {
   clearOfflineQueue,
@@ -91,6 +92,7 @@ export default function WebPage() {
         />
         <Route path="/recurring" element={<RecurringPage />} />
         <Route path="/trends" element={<TrendsPage />} />
+        <Route path="/account" element={<AccountPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

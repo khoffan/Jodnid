@@ -9,7 +9,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, delete, desc, func, or_, select
 
 from helper.logger import get_logger
-from model.models import LoginHandoff, Users, WebSession
+from model.models import (
+    Attachments,
+    Categories,
+    CategoryMapping,
+    LoginHandoff,
+    PushSubscription,
+    RecurringTransaction,
+    SystemLog,
+    TempTransactions,
+    Transactions,
+    UserBudget,
+    Users,
+    WebSession,
+)
 
 
 WEB_SESSION_DAYS = 30
@@ -259,3 +272,66 @@ class DBManagerUsers:
         if row:
             session.delete(row)
             session.commit()
+
+    @staticmethod
+    def delete_user_account(session: Session, line_user_id: str) -> Dict[str, int] | None:
+        """ลบบัญชีและข้อมูลทั้งหมดของผู้ใช้ใน transaction เดียว (ผู้ใช้กดลบเองจากหน้าบัญชี)
+
+        คืนจำนวนแถวที่ลบต่อตาราง หรือ None ถ้าไม่พบผู้ใช้ / ลบไม่สำเร็จ (rollback ทั้งหมด)
+        รูปใบเสร็จบน Cloudinary / uploads ไม่ได้ลบตรงนี้
+        — ผู้เรียกสั่ง Utilities.delete_user_images ต่อ
+        ลำดับสำคัญ: ลบตารางลูกก่อนตารางที่ถูกอ้างถึง (ไม่มี ON DELETE CASCADE ใน DB)
+        """
+        try:
+            if not session.get(Users, line_user_id):
+                return None
+
+            user_category_ids = session.exec(
+                select(Categories.id).where(Categories.user_id == line_user_id)
+            ).all()
+
+            def wipe(model, *where) -> int:
+                return session.exec(delete(model).where(*where)).rowcount or 0
+
+            counts: Dict[str, int] = {}
+            # รายการอ้าง attachment + หมวด → ลบก่อน
+            counts["transactions"] = wipe(Transactions, Transactions.user_id == line_user_id)
+            counts["temp_transactions"] = wipe(
+                TempTransactions, TempTransactions.user_id == line_user_id
+            )
+            counts["attachments"] = wipe(Attachments, Attachments.user_id == line_user_id)
+            counts["budgets"] = wipe(UserBudget, UserBudget.user_id == line_user_id)
+            counts["recurring"] = wipe(
+                RecurringTransaction, RecurringTransaction.user_id == line_user_id
+            )
+            if user_category_ids:
+                wipe(CategoryMapping, col(CategoryMapping.category_id).in_(user_category_ids))
+                # หมวดลูกอ้าง parent_id → ลบลูกก่อนแม่
+                wipe(
+                    Categories,
+                    Categories.user_id == line_user_id,
+                    col(Categories.parent_id).is_not(None),
+                )
+            counts["categories"] = len(user_category_ids)
+            wipe(Categories, Categories.user_id == line_user_id)
+            counts["push_subscriptions"] = wipe(
+                PushSubscription, PushSubscription.user_id == line_user_id
+            )
+            wipe(WebSession, WebSession.user_id == line_user_id)
+            wipe(LoginHandoff, LoginHandoff.user_id == line_user_id)
+            # log มีข้อความที่ OCR อ่านได้จากใบเสร็จ → เป็นข้อมูลของผู้ใช้ ลบด้วย
+            counts["logs"] = wipe(SystemLog, SystemLog.user_id == line_user_id)
+            wipe(Users, Users.line_user_id == line_user_id)
+
+            session.commit()
+            return counts
+        except Exception as e:
+            session.rollback()
+            # rollback แล้ว บัญชียังอยู่ครบ → ใส่ user_id ได้ ไว้ให้ admin ตามแก้
+            get_logger().error(
+                module="account_delete",
+                message=f"delete_user_account failed: {e}",
+                user_id=line_user_id,
+            )
+            return None
+

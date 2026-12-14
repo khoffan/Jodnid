@@ -10,6 +10,7 @@ import {
   Repeat,
   SlidersHorizontal,
   TrendingUp,
+  UserRound,
   X,
 } from "lucide-react";
 import { PushToggle } from "../../../features/webapp/push/components/PushToggle";
@@ -23,6 +24,8 @@ const ITEMS = [
   { path: "/trends", label: "เทียบรายเดือน", icon: <TrendingUp size={18} aria-hidden="true" />, desktopOnly: true },
   { path: "/recurring", label: "รายการประจำ", icon: <Repeat size={18} aria-hidden="true" />, desktopOnly: true },
   { path: "/setup", label: "ตั้งงบประมาณ", icon: <SlidersHorizontal size={18} aria-hidden="true" />, desktopOnly: true },
+  // ไม่ desktopOnly — มือถือต้องเข้าหน้าบัญชีได้ (ลบบัญชี)
+  { path: "/account", label: "บัญชีของฉัน", icon: <UserRound size={18} aria-hidden="true" /> },
 ];
 
 // แถบเมนูข้างสีมืด (จอคอม) / แถบบน + เมนูพับ (มือถือ)

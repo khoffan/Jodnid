@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { usePushStore } from "../store/push.store";
+import { InstallGuideDialog } from "../../install/components/InstallGuideDialog";
 
 const HINT = {
-  "ios-install": "iPhone: กดแชร์ → เพิ่มไปยังหน้าจอโฮม แล้วเปิดจากไอคอนก่อน จึงจะเปิดแจ้งเตือนได้",
+  "ios-install": "iPhone ต้องติดตั้งลงหน้าจอโฮมก่อน — กดเพื่อดูวิธี",
   denied: "เบราว์เซอร์บล็อกการแจ้งเตือนไว้ เปิดได้ในการตั้งค่าเว็บไซต์",
   unsupported: "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน",
 };
@@ -24,14 +25,17 @@ export const PushToggle = ({ tone = "dark" }) => {
   }, [init]);
 
   const on = status === "on";
-  const canToggle = status === "on" || status === "off";
+  // iPhone ที่ยังเปิดผ่าน Safari: กดแล้วเปิดวิธีติดตั้ง (iOS ส่งแจ้งเตือนได้เฉพาะแอปบนหน้าจอโฮม)
+  const needsInstall = status === "ios-install";
+  const canToggle = status === "on" || status === "off" || needsInstall;
+  const [guideOpen, setGuideOpen] = useState(false);
 
   return (
     <div className="flex flex-col gap-1 px-3 py-2 text-sm">
       <button
         type="button"
         disabled={!canToggle || busy}
-        onClick={on ? disable : enable}
+        onClick={needsInstall ? () => setGuideOpen(true) : on ? disable : enable}
         aria-pressed={on}
         className={`flex items-center gap-2.5 min-h-11 -mx-3 px-3 rounded-lg ${t.button} disabled:opacity-60`}
       >
@@ -53,6 +57,11 @@ export const PushToggle = ({ tone = "dark" }) => {
           {message || HINT[status]}
         </p>
       )}
+      <InstallGuideDialog
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        reason="iPhone ส่งแจ้งเตือนได้เฉพาะแอปที่ติดตั้งไว้บนหน้าจอโฮม ติดตั้งแล้วเปิดจดนิดจากไอคอน แล้วกด “เปิดแจ้งเตือน” อีกครั้ง"
+      />
     </div>
   );
 };

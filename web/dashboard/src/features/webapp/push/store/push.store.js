@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import api from "../../../../common/lib/api";
 import { getPushSubscription, pushSupported, subscribePush } from "../../../../common/lib/pwa";
-
-const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
-const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches;
+import { installPlatform, isStandalone } from "../../../../common/lib/device";
 
 export const usePushStore = create((set) => ({
   // unsupported | ios-install | denied | off | on
@@ -14,7 +12,7 @@ export const usePushStore = create((set) => ({
   init: async () => {
     if (!pushSupported()) {
       // iOS ได้ push เฉพาะตอนติดตั้งลงหน้าจอโฮมแล้ว (16.4+)
-      set({ status: isIos() && !isStandalone() ? "ios-install" : "unsupported" });
+      set({ status: installPlatform() === "ios" && !isStandalone() ? "ios-install" : "unsupported" });
       return;
     }
     if (Notification.permission === "denied") return set({ status: "denied" });

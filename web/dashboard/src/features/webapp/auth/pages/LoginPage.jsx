@@ -2,11 +2,19 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { useWebAuthStore } from "../store/web_auth.store";
 import { homePath } from "../../../../common/lib/homePath";
+import { isStandalone } from "../../../../common/lib/device";
+import { useInstallStore } from "../../install/store/install.store";
+import { InstallSteps } from "../../install/components/InstallSteps";
 
 export default function LoginPage() {
   const { login, error, loading, isAuth, handoffCode, claimHandoff, cancelHandoff, notice } =
     useWebAuthStore();
   const [notYet, setNotYet] = useState(false);
+  const { platform, installed } = useInstallStore();
+  // มือถือที่ยังเปิดผ่านเบราว์เซอร์: ให้การติดตั้งเป็นทางหลัก ปุ่ม login ในเบราว์เซอร์เป็นทางรอง
+  const promoteInstall = !!platform && !installed;
+  // Android กดติดตั้งจากหน้านี้สำเร็จ แต่ยังอยู่ในแท็บเบราว์เซอร์
+  const justInstalled = installed && !isStandalone();
 
   // แอปบนหน้าจอโฮม: กลับมาจาก Safari แล้วรับ session ทันที
   useEffect(() => {
@@ -50,11 +58,11 @@ export default function LoginPage() {
   return (
     <div className="flex flex-col items-center justify-center min-h-[80vh] px-4">
       {/* โลโก้และชื่อแอป */}
-      <div className="text-center mb-10">
+      <div className={`text-center ${promoteInstall ? "mb-6" : "mb-10"}`}>
         <img
           src="/logo-mark.png"
           alt="JodNid"
-          className="w-20 h-20 rounded-2xl mx-auto mb-4 shadow-sm border border-gray-100"
+          className={`${promoteInstall ? "w-14 h-14" : "w-20 h-20"} rounded-2xl mx-auto mb-4 shadow-sm border border-gray-100`}
         />
         <h1 className="text-4xl font-extrabold text-gray-800 tracking-tight mb-2">
           JodNid
@@ -71,23 +79,57 @@ export default function LoginPage() {
         </p>
       )}
 
-      {/* การ์ด Login */}
-      <div className="w-full max-w-sm bg-white border border-gray-100 rounded-3xl p-8 shadow-xl flex flex-col items-center">
-        <h2 className="text-lg font-semibold text-gray-700 mb-6">
-          เข้าสู่ระบบเพื่อใช้งาน
+      {promoteInstall && (
+        <section
+          aria-labelledby="install-title"
+          className="w-full max-w-sm bg-white border-2 border-primary rounded-3xl p-6 shadow-xl mb-6"
+        >
+          <span className="inline-block mb-3 px-2.5 py-1 rounded-full bg-primary-soft text-primary-ink text-xs font-bold">
+            แนะนำ · ทำก่อนเข้าสู่ระบบ
+          </span>
+          <h2 id="install-title" className="text-xl font-bold text-ink mb-1">
+            ติดตั้งจดนิดลงหน้าจอโฮม
+          </h2>
+          <p className="text-sm text-ink-mute mb-5">
+            เปิดจากไอคอนได้ทันที เต็มจอเหมือนแอป และรับแจ้งเตือนงบได้
+            {platform === "ios" &&
+              " — ติดตั้งก่อนแล้วเข้าสู่ระบบในแอปทีเดียว ถ้าเข้าสู่ระบบใน Safari ตอนนี้ ต้องเข้าสู่ระบบใหม่อีกครั้งในแอป"}
+          </p>
+          <InstallSteps loggedIn={false} />
+        </section>
+      )}
+
+      {justInstalled && (
+        <p role="status" className="w-full max-w-sm mb-6 p-4 rounded-2xl bg-primary-soft text-primary-ink text-sm text-center font-semibold">
+          ✅ ติดตั้งแล้ว เปิดจดนิดจากไอคอนบนหน้าจอหลักแล้วเข้าสู่ระบบได้เลย
+        </p>
+      )}
+
+      {/* การ์ด Login — ตอนชวนติดตั้งเป็นทางรอง (ปุ่มขอบ ไม่ใช่ปุ่มเขียว) */}
+      <div
+        className={`w-full max-w-sm flex flex-col items-center ${
+          promoteInstall ? "px-2" : "bg-white border border-gray-100 rounded-3xl p-8 shadow-xl"
+        }`}
+      >
+        <h2 className={promoteInstall ? "text-sm text-ink-mute mb-3" : "text-lg font-semibold text-gray-700 mb-6"}>
+          {promoteInstall ? "หรือใช้งานในเบราว์เซอร์ไปก่อน" : "เข้าสู่ระบบเพื่อใช้งาน"}
         </h2>
 
         {/* ปุ่ม Login */}
         <button
           onClick={login}
           disabled={loading}
-          className={`w-full py-3.5 px-6 bg-primary hover:bg-primary-deep text-white rounded-2xl font-semibold shadow-md active:scale-[0.98] transition-all flex items-center justify-center gap-3 ${
+          className={`w-full py-3.5 px-6 rounded-2xl font-semibold active:scale-[0.98] transition-all flex items-center justify-center gap-3 ${
+            promoteInstall
+              ? "bg-white border border-hairline-strong text-ink"
+              : "bg-primary hover:bg-primary-deep text-white shadow-md"
+          } ${
             loading ? "opacity-75 cursor-not-allowed" : ""
           }`}
         >
           {loading ? (
             <svg
-              className="animate-spin h-5 w-5 text-white"
+              className="animate-spin h-5 w-5"
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
               viewBox="0 0 24 24"
@@ -123,7 +165,7 @@ export default function LoginPage() {
           </div>
         )}
 
-        <p className="text-xs text-gray-400 mt-8 text-center">
+        <p className={`text-xs text-gray-400 text-center ${promoteInstall ? "mt-4" : "mt-8"}`}>
           เข้าสู่ระบบครั้งเดียว ใช้ต่อได้ 30 วันบนเครื่องนี้
         </p>
       </div>

@@ -11,6 +11,7 @@ from PIL import Image, ImageEnhance, ImageOps
 from sqlmodel import Session, and_, extract, func, or_, select
 
 from core.config_settings import settings
+from helper.logger import get_logger
 from model.db import DBManagerCategories
 from model.models import Categories, SystemConfiguration, Transactions, UserBudget, Users, engine
 
@@ -48,7 +49,6 @@ class Utilities:
                     resource_type="image",
                 )
 
-                print(f"Successfully uploaded to Cloudinary: {upload_result['secure_url']}")
                 return upload_result["secure_url"]  # คืนค่า URL เพื่อเก็บลง Database
 
             else:
@@ -65,11 +65,13 @@ class Utilities:
                 with open(file_path, "wb") as f:
                     f.write(image_bytes)
 
-                print(f"Successfully saved image locally: {file_path}")
                 return file_path
 
         except Exception as e:
-            print(f"Error handling image: {str(e)}")
+            # รูปไม่ถูกเก็บ = รายการที่บันทึกจะไม่มีใบเสร็จแนบ (ผู้ใช้ไม่เห็น error)
+            get_logger().error(
+                module="receipt_upload", message=f"save_receipt_image failed: {e}", user_id=user_id
+            )
             return None
 
     @staticmethod
@@ -266,7 +268,7 @@ class Utilities:
             img.save(img_byte_arr, format="JPEG", quality=quality)
             return img_byte_arr.getvalue()  # คืนค่ากลับเป็น bytes
         except Exception as e:
-            print(f"Image Preprocessing Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"pre_process failed: {e}")
             return image_data
 
     @staticmethod
@@ -283,7 +285,7 @@ class Utilities:
                 return False
             return (height / float(width)) >= aspect_threshold
         except Exception as e:
-            print(f"Image Aspect Check Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"aspect check failed: {e}")
             return False
 
     @staticmethod
@@ -396,7 +398,7 @@ class Utilities:
 
             return chunks if chunks else [image_data]
         except Exception as e:
-            print(f"Image Split Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"split image failed: {e}")
             return [image_data]
 
     @staticmethod
@@ -498,7 +500,11 @@ class Utilities:
             )
             return session.exec(statement).all()
         except Exception as e:
-            print(f"Error in get_user_accessible_categories: {str(e)}")
+            get_logger().error(
+                module="categories",
+                message=f"get_user_accessible_categories failed: {e}",
+                user_id=user_id,
+            )
             return []
 
     @staticmethod

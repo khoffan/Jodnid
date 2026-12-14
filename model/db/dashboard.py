@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlmodel import Session, and_, desc, extract, select
 
+from helper.logger import get_logger
 from model.models import Categories, Transactions, UserBudget
 
 
@@ -94,7 +95,11 @@ class DBManagerDashboard:
                 ],
             }
         except Exception as e:
-            print(f"Error in get_dashboard_data: {str(e)}")
+            get_logger().error(
+                module="db_dashboard",
+                message=f"get_dashboard_data failed: {e}",
+                user_id=user_id,
+            )
             return {"total_amount": 0, "summary": {}, "transactions": []}
 
     @staticmethod

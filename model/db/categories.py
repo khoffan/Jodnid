@@ -4,6 +4,7 @@ from typing import List
 
 from sqlmodel import Session, and_, or_, select
 
+from helper.logger import get_logger
 from model.models import Categories, Transactions, UserBudget
 
 
@@ -15,7 +16,7 @@ class DBManagerCategories:
             statement = select(Categories)
             return session.exec(statement).all()
         except Exception as e:
-            print(f"Error in get_all_categories: {str(e)}")
+            get_logger().error(module="db_categories", message=f"get_all_categories failed: {e}")
             return []
 
     @staticmethod
@@ -24,7 +25,7 @@ class DBManagerCategories:
             statement = select(Categories).where(Categories.name == name)
             return session.exec(statement).first()
         except Exception as e:
-            print(f"Error in get_category_by_name: {str(e)}")
+            get_logger().error(module="db_categories", message=f"get_category_by_name failed: {e}")
             return None
 
     @staticmethod
@@ -38,7 +39,11 @@ class DBManagerCategories:
             session.refresh(new_category)
             return new_category
         except Exception as e:
-            print(f"Error in insert_category: {str(e)}")
+            get_logger().error(
+                module="db_categories",
+                message=f"insert_category failed: {e}",
+                user_id=user_id,
+            )
             return None
 
     @staticmethod
@@ -175,5 +180,5 @@ class DBManagerCategories:
 
             return results
         except Exception as e:
-            print(f"Error in get_parent_categories: {str(e)}")
+            get_logger().error(module="db_categories", message=f"get_parent_categories failed: {e}")
             return []

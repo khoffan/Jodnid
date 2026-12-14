@@ -12,6 +12,18 @@
 
 ---
 
+## 2026-12-14 09:17 (+07) — log ครบทุกจุด: error จริงเข้า SystemLog พร้อม stack trace
+
+- `index.py` มี exception handler กลาง → 500 ทุกตัวลง `SystemLog` (module `unhandled`)
+- `JodNidLogger` แนบ stack trace เฉพาะตอนมี exception จริง (รับ `exc=` ได้) + `get_logger()` ตัวกลาง
+  ให้ชั้น DBManager / `ai/` / `helper/` log แทน `print()`; cron ยุบ log ในลูปเหลือบรรทัดสรุป
+- route แก้/ลบ/เลิกทำ/รายการประจำ/login/push มี log; cron token ผิด + admin auth ไม่ผ่านมี log (ไม่บันทึก token)
+- `verify_pipeline.py` และ `ocr_bench.py` เปลี่ยน logger กลางเป็นตัวเงียบ → สคริปต์ไม่เขียน SystemLog จริง
+- TestClient + SQLite ในเครื่อง: route โยน exception → `500` detail ไทย และแถว ERROR มี stack;
+  cron token ผิด → `403` + แถว INFO; `logger.error` นอก except → `stack_trace = None`;
+  DBManager พัง → แถว ERROR มี `user_id` และ stack; web push พัง 5 ครั้งติด → log 1 แถว
+- `verify_pipeline.py` → **53/53** — ยังไม่ได้ลองบน Postgres / production จริง
+
 ## 2026-12-13 (+07) — หน้าสรุปรวมเป็น `/summary` สลับรายวัน/รายเดือนในหน้า
 
 - `get_dashboard_data` เพิ่ม `total_income`, `category_icons` (key เดิมไม่เปลี่ยน); cron push ชี้ `/summary`;

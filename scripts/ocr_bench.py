@@ -39,6 +39,20 @@ from ai.ocr import (  # noqa: E402
 from ai.text_nlp import extract_transactions  # noqa: E402
 from core.config_settings import settings  # noqa: E402
 from helper.utils import Utilities  # noqa: E402
+import helper.logger  # noqa: E402
+
+
+class _SilentLogger:
+    """ชั้น AI log เองตอนพัง — ผลวัดในเครื่องห้ามไปปน error ใน SystemLog ของระบบจริง"""
+
+    def info(self, *args, **kwargs):
+        pass
+
+    def error(self, *args, **kwargs):
+        pass
+
+
+helper.logger._shared_logger = _SilentLogger()
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 

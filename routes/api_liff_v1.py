@@ -145,7 +145,7 @@ def _auto_categorize(
     with Session(engine) as db:
         categories = classify_categories(settings.TYPHOON_API_KEY, item_names, user_id, db)
         if categories is None:
-            logger.error(module="web_autocategory", message="classify failed", user_id=user_id)
+            # classify_categories log สาเหตุพร้อม stack trace ไว้แล้ว — รายการค้างที่ "อื่นๆ"
             return
         moved = DBManagerTransactions.recategorize_batch(
             db, user_id, undo_token, dict(zip(item_names, categories))
@@ -178,15 +178,25 @@ class LiffApi:
         ):
             # LINE Login (web): แลก code → id_token → ตรวจกับ LINE → ออก session cookie ของเราเอง
             is_test_mode = settings.TEST_MODE
-            token = exchange_code_for_tokens(req.code, is_test_mode)
-            id_token = token.get("id_token")
-            if not id_token:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="ID token not found in the response from LINE",
+            try:
+                token = exchange_code_for_tokens(req.code, is_test_mode)
+                id_token = token.get("id_token")
+                if not id_token:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="ID token not found in the response from LINE",
+                    )
+                channel_id = (
+                    settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
                 )
-            channel_id = settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
-            user_payload = verify_id_token_with_line(id_token, channel_id)
+                user_payload = verify_id_token_with_line(id_token, channel_id)
+            except HTTPException as e:
+                # ห้ามใส่ code / id_token ลง log — detail มีแค่ข้อความ error ที่ LINE ตอบกลับมา
+                logger.info(
+                    module="web_login",
+                    message=f"LINE login failed ({e.status_code}): {e.detail}"[:500],
+                )
+                raise
             DBManagerUsers.get_or_create_user(
                 db,
                 line_user_id=user_payload.get("sub"),
@@ -199,6 +209,11 @@ class LiffApi:
 
             if req.state and req.state.startswith(HANDOFF_PREFIX):
                 if not DBManagerUsers.approve_login_handoff(db, req.state, user_payload.get("sub")):
+                    logger.info(
+                        module="web_login",
+                        message="handoff approve failed: คำขอหมดอายุ",
+                        user_id=user_payload.get("sub"),
+                    )
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
                         detail="คำขอเข้าสู่ระบบจากแอปหมดอายุแล้ว กรุณากดเข้าสู่ระบบในแอปใหม่",
@@ -207,6 +222,12 @@ class LiffApi:
             # session cookie 30 วัน ให้ PWA ไม่ต้อง login ทุกครั้ง — id_token ของ LINE ไม่ส่งกลับไปหน้าเว็บ
             set_session_cookie(
                 response, DBManagerUsers.create_web_session(db, user_payload.get("sub"))
+            )
+            logger.info(
+                module="web_login",
+                message="login สำเร็จ",
+                user_id=user_payload.get("sub"),
+                payload={"handoff": bool(req.state and req.state.startswith(HANDOFF_PREFIX))},
             )
 
             return {
@@ -248,11 +269,13 @@ class LiffApi:
                 return {"pending": True}
             profile = DBManagerUsers.get_user(db, user_id) if user_id else None
             if not profile:
+                logger.info(module="web_login", message=f"handoff claim failed: {result}")
                 raise HTTPException(
                     status_code=status.HTTP_410_GONE,
                     detail="คำขอเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่",
                 )
             set_session_cookie(response, DBManagerUsers.create_web_session(db, user_id))
+            logger.info(module="web_login", message="handoff claim สำเร็จ", user_id=user_id)
             return {
                 "pending": False,
                 "user_info": {
@@ -313,11 +336,6 @@ class LiffApi:
         ):
             ensure_feature()
             user_id = user.get("sub")
-            logger.info(
-                module="transaction_add",
-                message=f"Adding transaction for user_id: {user_id}",
-                user_id=user_id,
-            )
             if req.attachment_id and not DBManagerTransactions.owns_attachment(
                 db, req.attachment_id, user_id
             ):
@@ -332,6 +350,7 @@ class LiffApi:
                 attachment_id=req.attachment_id,
             )
             if not result:
+                # สาเหตุพร้อม stack trace ถูก log ใน confirm_and_save_transaction แล้ว
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="ไม่สามารถบันทึกรายการได้",
@@ -345,6 +364,19 @@ class LiffApi:
                 background_tasks.add_task(
                     _auto_categorize, logger, user_id, result["undo_token"], auto_names
                 )
+            logger.info(
+                module="transaction_add",
+                message=f"บันทึก {result.get('count', 0)} รายการ",
+                user_id=user_id,
+                payload={
+                    "count": result.get("count"),
+                    "total": result.get("total"),
+                    "total_matched": result.get("total_matched"),
+                    "attachment": bool(req.attachment_id),
+                    "auto_category": len(auto_names),
+                    "undo_token": result.get("undo_token"),
+                },
+            )
             return {
                 "success": True,
                 "message": "Transaction added",
@@ -369,9 +401,16 @@ class LiffApi:
             ensure_feature("is_ocr_active")
             image_bytes = file.file.read(MAX_SCAN_BYTES + 1)
             if len(image_bytes) > MAX_SCAN_BYTES:
+                logger.info(module="web_scan", message="รูปใหญ่เกิน 10 MB", user_id=user_id)
                 raise HTTPException(status_code=413, detail="รูปใหญ่เกิน 10 MB")
             processed = Utilities.pre_process_image_file(image_bytes)
             if processed is None:
+                logger.info(
+                    module="web_scan",
+                    message="ไฟล์ไม่ใช่รูปที่อ่านได้",
+                    user_id=user_id,
+                    payload={"content_type": file.content_type, "size": len(image_bytes)},
+                )
                 raise HTTPException(status_code=415, detail="ไฟล์นี้ไม่ใช่รูปภาพที่อ่านได้")
 
             image_id = f"web-{uuid.uuid4()}"
@@ -410,6 +449,7 @@ class LiffApi:
             DBManagerPush.save_subscription(
                 db, user_id, req.endpoint, req.keys.p256dh, req.keys.auth
             )
+            logger.info(module="web_push", message="เปิดแจ้งเตือน", user_id=user_id)
             return {"success": True}
 
         @router.post("/web/push/unsubscribe")
@@ -419,7 +459,11 @@ class LiffApi:
             db: Session = Depends(get_session),
         ):
             user_id = ensure_same_user(user)
-            return {"success": DBManagerPush.delete_subscription(db, req.endpoint, user_id)}
+            removed = DBManagerPush.delete_subscription(db, req.endpoint, user_id)
+            logger.info(
+                module="web_push", message=f"ปิดแจ้งเตือน: {removed}", user_id=user_id
+            )
+            return {"success": removed}
 
         # ปุ่ม "ทดลองส่ง" ในเว็บ
         @router.post("/web/push/test")
@@ -428,13 +472,21 @@ class LiffApi:
             if not settings.VAPID_PRIVATE_KEY:
                 raise HTTPException(status_code=503, detail="ยังไม่ได้ตั้งค่าการแจ้งเตือนบนเซิร์ฟเวอร์")
             sent = 0
+            codes = []
             for sub in DBManagerPush.get_subscriptions(db, user_id):
                 code = send_web_push(
                     sub, {"title": "🔔 จดนิด", "body": "เปิดแจ้งเตือนเรียบร้อย", "url": "/add?webapp=true"}
                 )
+                codes.append(code)
                 if code in (404, 410):
                     DBManagerPush.delete_subscription(db, sub.endpoint)
                 sent += 200 <= code < 300
+            logger.info(
+                module="web_push",
+                message=f"ทดลองส่ง: ถึง {sent}/{len(codes)} เครื่อง",
+                user_id=user_id,
+                payload={"codes": codes},
+            )
             if not sent:
                 raise HTTPException(status_code=404, detail="ไม่พบเครื่องที่เปิดแจ้งเตือนไว้")
             return {"success": True, "sent": sent}
@@ -459,7 +511,14 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
-            row = DBManagerRecurring.create_recurring(db, ensure_same_user(user), req.model_dump())
+            user_id = ensure_same_user(user)
+            row = DBManagerRecurring.create_recurring(db, user_id, req.model_dump())
+            logger.info(
+                module="web_recurring",
+                message=f"สร้างรายการประจำ {row.id}",
+                user_id=user_id,
+                payload={"item_name": row.item_name, "amount": row.amount},
+            )
             return {"item": row.model_dump(exclude={"user_id"})}
 
         @router.delete("/web/recurring/{recurring_id}")
@@ -468,8 +527,12 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
-            if not DBManagerRecurring.delete_recurring(db, ensure_same_user(user), recurring_id):
+            user_id = ensure_same_user(user)
+            if not DBManagerRecurring.delete_recurring(db, user_id, recurring_id):
                 raise HTTPException(status_code=404, detail="ไม่พบรายการประจำนี้")
+            logger.info(
+                module="web_recurring", message=f"ลบรายการประจำ {recurring_id}", user_id=user_id
+            )
             return {"success": True}
 
         @router.get("/forecast")
@@ -492,7 +555,15 @@ class LiffApi:
             extracted = extract_transactions(settings.TYPHOON_API_KEY, req.text, user_id, db)
             items = extracted.get("transactions") if isinstance(extracted, dict) else extracted
             if not isinstance(items, list):
-                logger.error(module="web_parse", message="extract failed", user_id=user_id)
+                # None = extract_transactions log สาเหตุพร้อม stack trace ไว้แล้ว
+                # ที่เหลือคือ LLM ตอบมาผิดรูปแบบ ต้อง log เองพร้อมตัวอย่างคำตอบ
+                if extracted is not None:
+                    logger.error(
+                        module="web_parse",
+                        message="LLM ตอบผิดรูปแบบ (ไม่มี transactions เป็น list)",
+                        user_id=user_id,
+                        payload={"response": str(extracted)[:500]},
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail="วิเคราะห์รายการไม่สำเร็จ กรุณาลองใหม่",
@@ -517,11 +588,18 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
-            if not DBManagerTransactions.undo_transaction(db, ensure_same_user(user), req.undo_token):
+            user_id = ensure_same_user(user)
+            if not DBManagerTransactions.undo_transaction(db, user_id, req.undo_token):
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="ไม่พบรายการที่จะเลิกทำ หรือถูกลบไปแล้ว",
                 )
+            logger.info(
+                module="transaction_undo",
+                message="เลิกทำทั้งชุด",
+                user_id=user_id,
+                payload={"undo_token": req.undo_token},
+            )
             return {"success": True}
 
         @router.get("/web/transaction/batch")
@@ -593,11 +671,19 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
+            user_id = ensure_same_user(user)
+            changes = req.model_dump(exclude_none=True)
             result = DBManagerTransactions.update_user_transaction(
-                db, ensure_same_user(user), transaction_id, req.model_dump(exclude_none=True)
+                db, user_id, transaction_id, changes
             )
             if not result["success"]:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["message"])
+            logger.info(
+                module="transaction_update",
+                message=f"แก้รายการ {transaction_id}",
+                user_id=user_id,
+                payload={"changes": sorted(changes)},
+            )
             return result
 
         @router.delete("/web/transactions/{transaction_id}")
@@ -606,11 +692,15 @@ class LiffApi:
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
-            result = DBManagerTransactions.delete_user_transaction(
-                db, ensure_same_user(user), transaction_id
-            )
+            user_id = ensure_same_user(user)
+            result = DBManagerTransactions.delete_user_transaction(db, user_id, transaction_id)
             if not result["success"]:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result["message"])
+            logger.info(
+                module="transaction_delete",
+                message=f"ลบรายการ {transaction_id}",
+                user_id=user_id,
+            )
             return result
 
         @router.get("/dashboard/{user_id}")

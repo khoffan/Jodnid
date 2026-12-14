@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from core.config_settings import settings
+from helper.logger import get_logger
 from model.models import Administrator, engine
 
 # 1. Initialize Firebase (ควรใช้ environment variable เพื่อความปลอดภัย)
@@ -46,6 +47,13 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
             userAdmin = session.exec(statement).first()
 
             if not userAdmin:
+                # login Firebase ผ่านแต่ไม่อยู่ในตาราง Administrator
+                # เก็บไว้ดูความพยายามเข้า console
+                get_logger().info(
+                    module="admin_auth",
+                    message="uid นี้ไม่ใช่ admin",
+                    user_id=decoded_token["uid"],
+                )
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console",
@@ -54,6 +62,9 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
 
             # ต้องเช็คด้วย ไม่งั้นการปิดใช้งาน admin ในตารางจะไม่มีผลอะไรเลย
             if not userAdmin.is_active:
+                get_logger().info(
+                    module="admin_auth", message="admin ถูกปิดใช้งาน", user_id=userAdmin.uid
+                )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="บัญชีผู้ดูแลนี้ถูกปิดใช้งาน",
@@ -71,8 +82,9 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
         # ต้องดักก่อน `except Exception` ไม่งั้นผลการตรวจสิทธิ์ด้านบนจะถูกกลืน
         # แล้วกลายเป็น 401 "ยืนยันตัวตนไม่สำเร็จ" ทุกกรณี
         raise
-    except Exception:
-        # ไม่แนบข้อความ exception — อาจมีรายละเอียดภายในของ Firebase/ระบบ
+    except Exception as e:
+        # ไม่แนบข้อความ exception (ทั้งใน response และ log) — อาจมีรายละเอียดภายในของ Firebase/token
+        get_logger().info(module="admin_auth", message=f"ตรวจ token ไม่ผ่าน: {type(e).__name__}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="ยืนยันตัวตนไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่",

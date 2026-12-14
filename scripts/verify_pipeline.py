@@ -20,6 +20,24 @@ from PIL import Image, ImageDraw  # noqa: E402
 RESULTS: list[tuple[str, bool, str]] = []
 
 
+class _SilentLogger:
+    """แทน logger กลาง (`get_logger()`) — ชั้น DB/AI log เองตอนพัง แต่สคริปต์นี้ห้ามเขียนลง DB จริง"""
+
+    def info(self, *args, **kwargs):
+        pass
+
+    def error(self, *args, **kwargs):
+        pass
+
+
+try:
+    import helper.logger  # noqa: E402
+
+    helper.logger._shared_logger = _SilentLogger()
+except Exception:
+    pass  # ไม่มี .env → หัวข้อที่ต้องใช้ settings จะ FAIL เองพร้อมสาเหตุ
+
+
 def check(name: str):
     """decorator ให้แต่ละหัวข้อรันแล้วเก็บผล ไม่ให้ข้อเดียวพังแล้วหยุดทั้งชุด"""
 
@@ -315,7 +333,7 @@ class _FakeLogger:
     def info(self, module, message, user_id=None, payload=None):
         self.infos.append(message)
 
-    def error(self, module, message, user_id=None, payload=None):
+    def error(self, module, message, user_id=None, payload=None, exc=None):
         self.errors.append(message)
 
 

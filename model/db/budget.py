@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
+from helper.logger import get_logger
 from model.models import Categories, Transactions, UserBudget, Users
 
 
@@ -19,7 +20,11 @@ class DBManagerBudget:
             budgets = session.exec(statement).all()
             return budgets
         except Exception as e:
-            print(f"Error in get_user_budget: {str(e)}")
+            get_logger().error(
+                module="db_budget",
+                message=f"get_user_budget failed: {e}",
+                user_id=user_id,
+            )
             return []
 
     @staticmethod
@@ -36,7 +41,11 @@ class DBManagerBudget:
             # ถ้าเดือนปัจจุบันยังไม่มีงบประมาณใน DB ให้คืนค่า True
             return budget is None
         except Exception as e:
-            print(f"Error in can_setup_budget_this_month: {str(e)}")
+            get_logger().error(
+                module="db_budget",
+                message=f"can_setup_budget_this_month failed: {e}",
+                user_id=user_id,
+            )
             return False
 
     @staticmethod
@@ -46,7 +55,6 @@ class DBManagerBudget:
 
             # 1. ตรวจสอบก่อนว่า category_id ที่ส่งมาคือ Parent Category จริงหรือไม่ (กันพลาด)
             category = session.get(Categories, category_id)
-            print(f"category {category}")
             if not category or category.parent_id is not None:
                 return {
                     "success": False,
@@ -83,7 +91,11 @@ class DBManagerBudget:
             session.commit()
             return {"success": True, "message": f"ตั้งงบประมาณหมวด {category.name} เรียบร้อยแล้วครับ"}
         except Exception as e:
-            print(f"Error in setup_user_budget: {str(e)}")
+            get_logger().error(
+                module="db_budget",
+                message=f"setup_user_budget failed: {e}",
+                user_id=user_id,
+            )
             return {"success": False, "message": "เกิดข้อผิดพลาดในการตั้งงบประมาณ กรุณาลองใหม่อีกครั้ง"}
 
     @staticmethod

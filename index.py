@@ -2,11 +2,13 @@ import os
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from core.config_settings import settings
-from helper.logger import JodNidLogger
+from helper.logger import get_logger
 from model.models import create_db_and_tables
 from routes.api_administrator_v1 import AdministratorAPIs
 from routes.api_cron_v1 import CronAPis
@@ -31,7 +33,25 @@ app.add_middleware(
 )
 
 
-logger = JodNidLogger()
+logger = get_logger()
+
+
+# ดัก exception ที่ไม่มีใครดัก (ตอบ 500) ให้ลง SystemLog พร้อม stack trace — ไม่งั้นหน้า metrics
+# ของ admin นับ error ต่ำกว่าความจริง (HTTPException / validation error ไม่ผ่านตัวนี้)
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request: Request, exc: Exception):
+    # logger เขียน DB แบบ sync → โยนไป threadpool ไม่ให้บล็อก event loop
+    await run_in_threadpool(
+        logger.error,
+        module="unhandled",
+        message=f"{request.method} {request.url.path}: {type(exc).__name__}: {exc}"[:500],
+        payload={"method": request.method, "path": request.url.path},
+        exc=exc,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "⚠️ เกิดข้อผิดพลาดในระบบ กรุณาลองใหม่อีกครั้ง"},
+    )
 
 liff_api = LiffApi(logger=logger)
 cron_apis = CronAPis(logger=logger)

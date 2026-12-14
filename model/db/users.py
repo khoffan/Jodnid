@@ -8,6 +8,7 @@ from typing import Any, Dict
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, delete, desc, func, or_, select
 
+from helper.logger import get_logger
 from model.models import LoginHandoff, Users, WebSession
 
 
@@ -92,7 +93,6 @@ class DBManagerUsers:
             user = session.get(Users, line_user_id)
 
             if not user:
-                print(f"User not found: {line_user_id}")
                 return False
 
             # 🛡️ Whitelist: เฉพาะฟิลด์ในโมเดล Users ที่เราอนุญาตให้สลับค่าแบบ PATCH ได้
@@ -111,14 +111,15 @@ class DBManagerUsers:
             if has_changes:
                 session.add(user)
                 session.commit()
-                print(f"Successfully PATCH updated profile for user: {line_user_id}")
-            else:
-                print("No changes detected, skip DB write.")
 
             return True
 
         except Exception as e:
-            print(f"Failed to update user config: {str(e)}")
+            get_logger().error(
+                module="db_users",
+                message=f"update_user_config failed: {e}",
+                user_id=line_user_id,
+            )
             return False
 
     @staticmethod
@@ -127,7 +128,6 @@ class DBManagerUsers:
             user = session.get(Users, line_user_id)
 
             if not user:
-                print(f"User not found: {line_user_id}")
                 return False
 
             # ถ้า onboarded แล้ว ไม่ต้องเขียน DB ซ้ำ
@@ -140,7 +140,11 @@ class DBManagerUsers:
             return True
 
         except Exception as e:
-            print(f"Failed to update onboarding status: {str(e)}")
+            get_logger().error(
+                module="db_users",
+                message=f"set_user_onboarded failed: {e}",
+                user_id=line_user_id,
+            )
             return False
 
     @staticmethod
@@ -152,7 +156,11 @@ class DBManagerUsers:
 
             return {"success": True, "is_onboarded": bool(user.is_onboarded)}
         except Exception as e:
-            print(f"Failed to get onboarding status: {str(e)}")
+            get_logger().error(
+                module="db_users",
+                message=f"get_user_onboarding_status failed: {e}",
+                user_id=line_user_id,
+            )
             return {
                 "success": False,
                 "message": "Failed to get onboarding status",

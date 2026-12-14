@@ -9,7 +9,7 @@ from openai import OpenAI
 from sqlmodel import Session
 
 from ai.text_nlp import extract_transactions
-from helper.logger import JodNidLogger
+from helper.logger import JodNidLogger, get_logger
 from helper.utils import Utilities
 from model.db import resolve_billable
 
@@ -228,7 +228,10 @@ def is_financial_document(api_key: str, ocr_text: str) -> bool:
         result = response.choices[0].message.content.strip().lower()
         return "true" in result
     except Exception as e:
-        print(f"Image Validation Error: {e}")
+        # fallback คืน True ตามเดิม (ห้ามลบ) แต่ต้องมี log ไว้ดูว่า classifier ล่มบ่อยแค่ไหน
+        get_logger().error(
+            module="ai_financial_check", message=f"is_financial_document failed: {e}"
+        )
         return True
 
 

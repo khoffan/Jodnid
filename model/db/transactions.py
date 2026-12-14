@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import case, update
 from sqlmodel import Session, col, func, or_, select
 
+from helper.logger import get_logger
 from model.db.billable import select_billable_items
 from model.db.categories import DBManagerCategories
 from model.models import Attachments, Categories, Transactions, UserBudget
@@ -82,7 +83,11 @@ class DBManagerTransactions:
             session.commit()
             return True
         except Exception as e:
-            print(f"Error in undo_transaction: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"undo_transaction failed: {e}",
+                user_id=user_id,
+            )
             return False
 
     # บันทึกรายการเข้าตารางจริง + ตัดงบที่หมวดแม่
@@ -171,7 +176,6 @@ class DBManagerTransactions:
                     UserBudget.year == tx_date.year,
                 )
                 budget = session.exec(statement_b).first()
-                print(f"Budget before update: {budget}")
             if budget:
                 DBManagerTransactions._add_spent(session, budget.id, amount)
                 processed_parent_ids.add(budget.id)
@@ -292,7 +296,11 @@ class DBManagerTransactions:
                 grand_total=grand_total,
             )
         except Exception as e:
-            print(f"Error in confirm_and_save_transaction: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"confirm_and_save_transaction failed: {e}",
+                user_id=user_id,
+            )
             return False
 
     @staticmethod
@@ -311,7 +319,11 @@ class DBManagerTransactions:
             session.refresh(new_attachment)
             return new_attachment.id
         except Exception as e:
-            print(f"Error in create_attachment_record: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"create_attachment_record failed: {e}",
+                user_id=user_id,
+            )
             return None
 
     @staticmethod
@@ -539,5 +551,8 @@ class DBManagerTransactions:
             statement = select(Transactions).where(Transactions.id == transaction_id)
             return session.exec(statement).first()
         except Exception as e:
-            print(f"Error in get_transaction_by_id: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"get_transaction_by_id failed: {e}",
+            )
             return None

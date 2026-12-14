@@ -1,12 +1,28 @@
 """ช่องทางแจ้งเตือนกลางของ cron: Web Push ไปทุกเครื่องที่ผู้ใช้เปิดแจ้งเตือนไว้"""
 
 import json
+import time
 
 from pywebpush import WebPushException, webpush
 from sqlmodel import Session
 
 from core.config_settings import settings
+from helper.logger import get_logger
 from model.db import DBManagerPush
+
+# cron วนส่งทุกคน — ถ้า VAPID ตั้งผิดจะพังทุกเครื่อง
+# จึง log สาเหตุเดียวกันได้ไม่เกิน 1 ครั้งต่อช่วงนี้
+PUSH_ERROR_LOG_INTERVAL_SECONDS = 600
+_push_error_logged_at: dict[str, float] = {}
+
+
+def _log_push_failure(key: str, message: str, exc: Exception) -> None:
+    now = time.monotonic()
+    last = _push_error_logged_at.get(key)
+    if last is not None and now - last < PUSH_ERROR_LOG_INTERVAL_SECONDS:
+        return
+    _push_error_logged_at[key] = now
+    get_logger().error(module="web_push", message=message[:500], payload={"key": key}, exc=exc)
 
 
 def send_web_push(sub, payload: dict) -> int:
@@ -25,8 +41,13 @@ def send_web_push(sub, payload: dict) -> int:
         )
         return res.status_code
     except WebPushException as e:
-        return e.response.status_code if e.response is not None else 0
-    except Exception:
+        code = e.response.status_code if e.response is not None else 0
+        # 404/410 = เครื่องยกเลิกแจ้งเตือนไปแล้ว เป็นเรื่องปกติ ผู้เรียกลบ subscription ให้เอง
+        if code not in (404, 410):
+            _log_push_failure(f"status_{code}", f"web push failed ({code}): {e}", e)
+        return code
+    except Exception as e:
+        _log_push_failure(type(e).__name__, f"web push error: {type(e).__name__}: {e}", e)
         return 0
 
 

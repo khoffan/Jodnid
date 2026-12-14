@@ -1,12 +1,13 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Security
+from fastapi import APIRouter, Depends, HTTPException, Request, Security
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import APIKeyHeader
 from sqlmodel import Session
 
 from ai.text_nlp import generate_monthly_insight
 from core.config_settings import settings
-from helper.logger import JodNidLogger
+from helper.logger import JodNidLogger, get_logger
 from helper.notify import notify_user
 
 from helper.utils import Utilities
@@ -16,9 +17,15 @@ from model.models import get_session
 header_scheme = APIKeyHeader(name="X-Cron-Token", auto_error=False)
 
 
-async def verify_cron_token(token: str = Security(header_scheme)):
+async def verify_cron_token(request: Request, token: str = Security(header_scheme)):
     expected_token = settings.CRON_SECRET_TOKEN
     if not token or token != expected_token:
+        # ห้าม log ค่า token — บอกแค่ว่าไม่มีหรือผิด (logger เขียน DB แบบ sync → threadpool)
+        await run_in_threadpool(
+            get_logger().info,
+            module="cron_auth",
+            message=f"cron token {'missing' if not token else 'invalid'}: {request.url.path}",
+        )
         raise HTTPException(status_code=403, detail="Forbidden: Invalid or missing cron token")
     return token
 
@@ -101,16 +108,11 @@ class CronAPis:
                         body="อย่าลืมจด 'จดนิด' เพื่อวินัยทางการเงินที่แม่นยำนะครับ",
                     )
                     count_reminded += 1
-                    logger.info(
-                        module="cron",
-                        message=f"Reminder logic executed: {count_reminded}/{len(all_users)} users reminded",
-                        user_id=user_id,
-                    )
-                else:
-                    logger.info(
-                        module="cron",
-                        message=f"User {user_id} has already recorded their expenses today.",
-                    )
+            # log บรรทัดเดียวตอนจบ — logger commit ทุกบรรทัด ห้ามเรียกในลูปทุกคน
+            logger.info(
+                module="cron_remind",
+                message=f"remind: เตือน {count_reminded}/{len(all_users)} คน",
+            )
             return {
                 "status": "success",
                 "total_users": len(all_users),
@@ -125,16 +127,12 @@ class CronAPis:
             processed_count = 0
             now = datetime.now()
 
+            insight_failed = 0
+
             for user in all_users:
                 user_id = user.line_user_id
-                logger.info(
-                    module="cron",
-                    message=f"Monthly summary cron job started for {len(all_users)} users",
-                    user_id=user_id,
-                )
                 # ดึงข้อมูลจากฟังก์ชันสรุปที่คุยกันก่อนหน้า
                 data = DBManagerDashboard.get_dashboard_data(db, user_id, type="monthly")
-                print(f"Monthly summary for user {user_id}: {data}")
 
                 if data["total_amount"] > 0:
                     notify_user(
@@ -160,20 +158,13 @@ class CronAPis:
                             url="/summary",
                         )
                     else:
-                        logger.error(
-                            module="cron_monthly_insight",
-                            message="generate_monthly_insight returned nothing",
-                            user_id=user_id,
-                        )
-                    logger.info(
-                        module="cron",
-                        message=f"Monthly summary cron job completed: {processed_count}/{len(all_users)} users notified",
-                        user_id=user_id,
-                    )
-                else:
-                    logger.info(
-                        module="cron",
-                        message=f"User {user_id} has no expenses recorded this month.",
-                        user_id=user_id,
-                    )
+                        # สาเหตุ (ถ้า LLM ล่ม) ถูก log ใน generate_monthly_insight แล้ว
+                        # ตรงนี้แค่นับ
+                        insight_failed += 1
+            # log บรรทัดเดียวตอนจบ — logger commit ทุกบรรทัด ห้ามเรียกในลูปทุกคน
+            logger.info(
+                module="cron_monthly_summary",
+                message=f"monthly summary: ส่ง {processed_count}/{len(all_users)} คน",
+                payload={"insight_failed": insight_failed},
+            )
             return {"status": "success", "users_notified": processed_count}

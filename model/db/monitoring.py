@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 
 from sqlmodel import Session, col, desc, func, select
 
+from helper.logger import get_logger
 from model.models import SystemLog, Transactions, Users
 
 # ดึงมาอ่านในหน่วยความจำเท่านี้ตอนสรุปเมตริก — payload เป็น JSON column
@@ -115,7 +116,10 @@ class DBManagerMonitoring:
         def scalar(statement, default=0):
             try:
                 value = session.exec(statement).one()
-            except Exception:
+            except Exception as e:
+                # คืนค่าเริ่มต้นให้หน้า console แสดงได้ แต่ต้องมีร่องรอย
+                # ไม่งั้น 0 ที่เห็นแยกไม่ออกว่าข้อมูลเป็น 0 จริงหรือ query พัง
+                get_logger().error(module="db_monitoring", message=f"metric query failed: {e}")
                 return default
             return value if value is not None else default
 
@@ -150,7 +154,8 @@ class DBManagerMonitoring:
                     .group_by(Transactions.source_type)
                 ).all()
             )
-        except Exception:
+        except Exception as e:
+            get_logger().error(module="db_monitoring", message=f"source query failed: {e}")
             sources = {}
 
         errors = scalar(

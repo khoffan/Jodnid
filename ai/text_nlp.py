@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 from openai import OpenAI
 from sqlmodel import Session
 
+from helper.logger import get_logger
 from helper.utils import Utilities
 
 
@@ -82,7 +83,9 @@ def extract_transactions(
         return data
 
     except Exception as e:
-        print(f"Error extracting transactions: {e}")
+        get_logger().error(
+            module="ai_extract", message=f"extract_transactions failed: {e}", user_id=user_id
+        )
         return None
 
 
@@ -120,10 +123,18 @@ def classify_categories(
         )
         categories = json.loads(response.choices[0].message.content).get("categories")
         if not isinstance(categories, list) or len(categories) != len(item_names):
+            get_logger().error(
+                module="ai_classify",
+                message="classify_categories: จำนวนหมวดไม่ตรงกับจำนวนรายการ",
+                user_id=user_id,
+                payload={"items": item_names, "categories": categories},
+            )
             return None
         return [str(c) for c in categories]
     except Exception as e:
-        print(f"Error classifying categories: {e}")
+        get_logger().error(
+            module="ai_classify", message=f"classify_categories failed: {e}", user_id=user_id
+        )
         return None
 
 
@@ -156,6 +167,9 @@ def generate_monthly_insight(api_key: str, stats: Dict[str, Any]) -> str | None:
         )
         content = (response.choices[0].message.content or "").strip()
         return content or None
-    except Exception:
-        # ผู้เรียก log เองเมื่อได้ None (โมดูลนี้ไม่มี logger และห้ามเพิ่ม print)
+    except Exception as e:
+        # log ตรงนี้เพื่อให้ได้ stack trace — ผู้เรียกแค่ข้ามไปเมื่อได้ None
+        get_logger().error(
+            module="ai_monthly_insight", message=f"generate_monthly_insight failed: {e}"
+        )
         return None

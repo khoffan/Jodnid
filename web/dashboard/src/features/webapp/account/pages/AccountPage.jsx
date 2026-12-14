@@ -6,6 +6,7 @@ import {
   LogOut,
   Repeat,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   TrendingUp,
   UserRound,
@@ -16,6 +17,8 @@ import { clearOfflineQueue, useWebTransaction } from "../../transaction/store/we
 import { clearSharedImage, getPushSubscription } from "../../../../common/lib/pwa";
 import { DeleteAccountDialog } from "../components/DeleteAccountDialog";
 import { PushToggle } from "../../push/components/PushToggle";
+import { useInstallStore } from "../../install/store/install.store";
+import { InstallGuideDialog } from "../../install/components/InstallGuideDialog";
 
 const PRIVACY_URL = "https://jodnid-home.vercel.app/privacy";
 
@@ -31,6 +34,11 @@ export const AccountPage = ({ onLogout }) => {
   const { user, deleteAccount } = useWebAuthStore();
   const navigate = useNavigate();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { platform, installed, promptInstall } = useInstallStore();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const install = async () => {
+    if (!(await promptInstall())) setGuideOpen(true);
+  };
 
   const handleDelete = async () => {
     const result = await deleteAccount();
@@ -84,6 +92,20 @@ export const AccountPage = ({ onLogout }) => {
               </li>
             );
           })}
+          {/* ปิดแบนเนอร์ในหน้า "จด" ไปแล้วก็ยังติดตั้งจากตรงนี้ได้ */}
+          {platform && !installed && (
+            <li>
+              <button
+                type="button"
+                onClick={install}
+                className="w-full flex items-center gap-3 min-h-12 px-4 text-sm text-ink-secondary hover:bg-canvas-soft"
+              >
+                <Smartphone size={18} className="text-ink-mute" aria-hidden="true" />
+                <span className="flex-1 text-left">ติดตั้งแอปบนหน้าจอโฮม</span>
+                <ChevronRight size={16} className="text-ink-faint" aria-hidden="true" />
+              </button>
+            </li>
+          )}
           <li className="px-1">
             <PushToggle tone="light" />
           </li>
@@ -130,6 +152,7 @@ export const AccountPage = ({ onLogout }) => {
         </button>
       </section>
 
+      <InstallGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
       <DeleteAccountDialog
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}

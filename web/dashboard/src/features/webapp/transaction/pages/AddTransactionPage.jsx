@@ -5,7 +5,7 @@ import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
 import { parseQuickLines } from "../quickEntry";
 import { ScanReview } from "../components/ScanReview";
-import { InstallHint } from "../components/InstallHint";
+import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
 import { takeSharedImage } from "../../../../common/lib/pwa";
 
@@ -358,7 +358,7 @@ export default function AddTransactionPage() {
           </span>
         </div>
 
-        <InstallHint />
+        <InstallBanner />
 
         {/* สแกนสลิป/ใบเสร็จ — ปุ่มกล้อง (capture) แยกจากปุ่มเลือกรูป; จดไปแล้วย่อเหลือแค่ปุ่ม */}
         <section

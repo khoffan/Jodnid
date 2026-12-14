@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 import { Trash2 } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useRecurringStore } from "../store/recurring.store";
@@ -24,6 +25,7 @@ export const RecurringPage = () => {
       .then((res) => setCategories(res.data || []))
       .catch(() => setCategories([]));
   }, [fetchItems]);
+  useRefreshOnResume(() => fetchItems({ silent: true }));
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 

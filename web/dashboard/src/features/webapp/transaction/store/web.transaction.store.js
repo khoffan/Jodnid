@@ -39,9 +39,10 @@ export const useWebTransaction = create((set) => ({
 
   // ประวัติรายการของเดือนที่เลือก (backend คืนยอดรับ/จ่ายของทั้งเดือน ไม่ใช่แค่หน้าที่แสดง)
   // search: { q, min, max, allTime } — ค้นหาข้ามเดือนได้เมื่อ allTime
-  fetchTransactions: async ({ month, year, categoryId, offset = 0, search = {} }) => {
+  // silent: ดึงใหม่ตอนกลับเข้าแอป — ไม่โชว์ "กำลังโหลด..." และถ้าพังให้คงรายการเดิมไว้
+  fetchTransactions: async ({ month, year, categoryId, offset = 0, search = {}, silent = false }) => {
     const fetchId = ++latestFetch;
-    set({ loading: true, error: null });
+    if (!silent) set({ loading: true, error: null });
     try {
       const res = await api.get("/api/web/transactions", {
         params: {
@@ -62,6 +63,7 @@ export const useWebTransaction = create((set) => ({
     } catch (error) {
       if (fetchId !== latestFetch) return;
       console.error("Error fetching transactions:", error);
+      if (silent) return;
       set({ ...initialState, error: errorDetail(error, "ไม่สามารถดึงข้อมูลได้") });
     }
   },

@@ -7,8 +7,9 @@ const useTransactionStore = create((set) => ({
   loading: false,
   error: null,
 
-  fetchDashboard: async (userId, type = "monthly", day, month, year) => {
-    set({ loading: true, error: null });
+  // silent: ดึงใหม่ตอนกลับเข้าแอป — ถ้าพังให้คงข้อมูลเดิมไว้ ไม่ล้างหน้าเป็น error
+  fetchDashboard: async (userId, type = "monthly", day, month, year, { silent = false } = {}) => {
+    if (!silent) set({ loading: true, error: null });
 
     try {
       const now = new Date();
@@ -32,6 +33,7 @@ const useTransactionStore = create((set) => ({
       });
     } catch (error) {
       console.error(`Fetch ${type} dashboard error:`, error);
+      if (silent) return;
       set({
         loading: false,
         dashboardData: null, // เคลียร์ข้อมูลเมื่อเกิด error

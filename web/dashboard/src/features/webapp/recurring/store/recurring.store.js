@@ -11,12 +11,14 @@ export const useRecurringStore = create((set, get) => ({
   loading: false,
   error: null,
 
-  fetchItems: async () => {
-    set({ loading: true, error: null });
+  // silent: ดึงใหม่ตอนกลับเข้าแอป — ไม่โชว์หน้าโหลด และถ้าพังให้คงรายการเดิมไว้
+  fetchItems: async ({ silent = false } = {}) => {
+    if (!silent) set({ loading: true, error: null });
     try {
       const res = await api.get("/api/web/recurring");
       set({ items: res.data.items, loading: false });
     } catch (error) {
+      if (silent) return;
       set({ loading: false, error: errorDetail(error, "ไม่สามารถดึงข้อมูลได้") });
     }
   },

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 import { useNavigate } from "react-router";
 import {
   ChevronLeft,
@@ -251,6 +252,9 @@ export default function TransactionListPage() {
   }, [month, year, categoryId, offset, search, fetchTransactions]);
 
   const reload = () => fetchTransactions({ month, year, categoryId, offset, search });
+  useRefreshOnResume(() =>
+    fetchTransactions({ month, year, categoryId, offset, search, silent: true }),
+  );
 
   const submitSearch = (e) => {
     e.preventDefault();

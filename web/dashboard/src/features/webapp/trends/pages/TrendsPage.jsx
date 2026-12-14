@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 import api from "../../../../common/lib/api";
 
 const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -12,6 +13,9 @@ export const TrendsPage = () => {
   const [months, setMonths] = useState(6);
   const [categoryId, setCategoryId] = useState("");
   const [active, setActive] = useState(null);
+  // เพิ่มค่าเมื่อกลับเข้าแอป → effect ด้านล่างดึงใหม่ (กราฟค้างของเดิมไว้จนข้อมูลใหม่มา ไม่กระพริบ)
+  const [resumeKey, setResumeKey] = useState(0);
+  useRefreshOnResume(() => setResumeKey((k) => k + 1));
 
   useEffect(() => {
     let alive = true;
@@ -22,7 +26,7 @@ export const TrendsPage = () => {
     return () => {
       alive = false;
     };
-  }, [months]);
+  }, [months, resumeKey]);
 
   if (error) return <p className="p-7 text-sm text-red-600">⚠️ {error}</p>;
   if (!data) return <p className="p-7 text-sm text-gray-400">กำลังโหลด...</p>;

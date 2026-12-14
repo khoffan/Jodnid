@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useRefreshOnResume } from "../../../common/lib/useRefreshOnResume";
 import { Link } from "react-router";
 import { useOverviewStore } from "../store/overview.store";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
@@ -24,6 +25,15 @@ export const OverviewPage = ({ userId }) => {
       fetchForecast();
     }
   }, [userId, fetchOverviewStat, fetchForecast]);
+  // ใช้วันที่ ณ ตอนกลับเข้าแอป — เปิดค้างข้ามวัน/ข้ามเดือนก็ได้ตัวเลขของวันนี้
+  useRefreshOnResume(() => {
+    if (!userId) return;
+    const now = new Date();
+    fetchOverviewStat(userId, now.getDate(), now.getMonth() + 1, now.getFullYear(), {
+      silent: true,
+    });
+    fetchForecast();
+  });
 
   if (loading) return <div className="p-5"><LoadingSkeleton /></div>;
   if (error) return <div className="p-10 text-center text-sm text-red-600">⚠️ {error}</div>;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRefreshOnResume } from "../../../common/lib/useRefreshOnResume";
 import { useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import useTransactionStore from "../store/useTransectionStore";
@@ -49,6 +50,9 @@ const Dashboard = ({ userId }) => {
   useEffect(() => {
     if (userId) fetchDashboard(userId, view, date.getDate(), month, year);
   }, [userId, view, date, month, year, fetchDashboard]);
+  useRefreshOnResume(() => {
+    if (userId) fetchDashboard(userId, view, date.getDate(), month, year, { silent: true });
+  });
 
   const setView = (v) => setParams(v === "daily" ? { view: "daily" } : {}, { replace: true });
   // ไม่ให้เลือกอนาคต

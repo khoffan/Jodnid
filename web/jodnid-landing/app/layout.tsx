@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
+import { BASE_OPEN_GRAPH, SITE_NAME, SITE_URL } from "@/lib/site";
 
 // IBM Plex ไม่ใช่ variable font → ต้องระบุ weight เอง
 const plexThai = IBM_Plex_Sans_Thai({
@@ -20,14 +21,36 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const DESCRIPTION =
+  "จดรายรับ-รายจ่ายง่ายๆ พิมพ์ “ค่าข้าว 60” หรือถ่ายรูปสลิป AI แยกยอด แยกหมวด และตัดงบให้ ใช้ฟรีบนเว็บ ไม่ต้องโหลดแอป เข้าสู่ระบบด้วย LINE";
+
+// รูป Open Graph / Twitter มาจาก app/opengraph-image.png และ app/twitter-image.png (file convention)
+// หน้าลูกที่ตั้ง openGraph / twitter เองต้อง spread BASE_OPEN_GRAPH (ดู lib/site.ts)
+// title.template ใช้กับหน้าลูก เช่น /privacy → "นโยบายความเป็นส่วนตัว | JodNid"
 export const metadata: Metadata = {
-  title: "JodNid - จดบันทึกรายจ่ายง่ายๆ ด้วย AI",
-  description: "สแกนสลิป แยก VAT และทำสรุปบัญชีอัตโนมัติด้วยพลัง AI",
-  openGraph: {
-    title: "JodNid - จดง่าย นิดเดียว",
-    description: "จดรายจ่ายด้วยข้อความหรือรูปสลิป ไม่ต้องโหลดแอปเพิ่ม",
-    images: [{ url: "/og-image.png", width: 1200, height: 630 }],
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "JodNid (จดนิด) — จดรายจ่ายด้วย AI แค่พิมพ์หรือถ่ายสลิป",
+    template: `%s | ${SITE_NAME}`,
   },
+  description: DESCRIPTION,
+  applicationName: SITE_NAME,
+  alternates: { canonical: "/" },
+  openGraph: {
+    ...BASE_OPEN_GRAPH,
+    url: "/",
+    title: "JodNid (จดนิด) — จดรายจ่าย นิดเดียวจบ",
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "JodNid (จดนิด) — จดรายจ่าย นิดเดียวจบ",
+    description: DESCRIPTION,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f3f8f5",
 };
 
 export default function RootLayout({

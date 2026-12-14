@@ -5,9 +5,10 @@ import Button from "../ui/Button";
 import { NavItem } from "@/types/landing";
 
 const navLinks: NavItem[] = [
-  { label: "ฟีเจอร์", href: "#features" },
-  { label: "วิธีใช้งาน", href: "#how-it-works" },
-  { label: "คำถามที่พบบ่อย", href: "#faq" },
+  // ขึ้นต้นด้วย "/" ให้ใช้ได้จากหน้าอื่นด้วย (เช่น /privacy)
+  { label: "ฟีเจอร์", href: "/#features" },
+  { label: "วิธีใช้งาน", href: "/#how-it-works" },
+  { label: "คำถามที่พบบ่อย", href: "/#faq" },
 ];
 
 const Navbar: React.FC = () => {

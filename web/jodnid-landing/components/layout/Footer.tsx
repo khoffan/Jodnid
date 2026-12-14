@@ -3,10 +3,10 @@ import Link from "next/link";
 import Image from "next/image";
 
 const footerLinks = [
-  { label: "ฟีเจอร์", href: "#features" },
-  { label: "วิธีใช้งาน", href: "#how-it-works" },
-  { label: "คำถามที่พบบ่อย", href: "#faq" },
-  { label: "นโยบายความเป็นส่วนตัว", href: "#" },
+  { label: "ฟีเจอร์", href: "/#features" },
+  { label: "วิธีใช้งาน", href: "/#how-it-works" },
+  { label: "คำถามที่พบบ่อย", href: "/#faq" },
+  { label: "นโยบายความเป็นส่วนตัว", href: "/privacy" },
 ];
 
 const Footer: React.FC = () => {

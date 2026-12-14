@@ -4,6 +4,8 @@ import HowItWork from "@/components/landing/HowItWork";
 import FinalCTA from "@/components/landing/FinalCTA";
 import { FAQSection } from "@/components/landing/FAQSection";
 import { FAQCategory, FAQItem } from "@/types/landing";
+import { APP_URL } from "@/components/ui/Button";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export default function Home() {
   const faqData: FAQCategory[] = [
@@ -67,25 +69,42 @@ export default function Home() {
         {
           question: "ข้อมูลการเงินของฉันปลอดภัยแค่ไหน?",
           answer:
-            "ข้อมูลธุรกรรมและสลิปของคุณจะถูกใช้เพื่อการวิเคราะห์และสรุปผลส่วนตัวของคุณเท่านั้น เราไม่มีนโยบายนำข้อมูลทางการเงินไปเผยแพร่หรือขายให้แก่บุคคลภายนอกเด็ดขาด",
+            "ข้อมูลรายการและรูปสลิปของคุณใช้เพื่อจดบันทึกและสรุปผลให้คุณเท่านั้น ข้อความและรูปที่ให้ AI อ่านจะถูกส่งไปประมวลผลที่ผู้ให้บริการ AI (Typhoon) เราไม่ขายข้อมูล ไม่มีโฆษณา และไม่มีตัวติดตามพฤติกรรม อ่านรายละเอียดได้ที่หน้านโยบายความเป็นส่วนตัว",
         },
       ],
     },
   ];
 
+  // @graph: ตัวแอป (ฟรี ใช้บนเว็บ) + คำถามที่พบบ่อย ให้ search engine เข้าใจหน้าเดียวกันทั้งสองแบบ
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: faqData.flatMap((category) =>
-      category.items.map((item: FAQItem) => ({
-        "@type": "Question",
-        name: item.question,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: item.answer,
-        },
-      })),
-    ),
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        name: `${SITE_NAME} (จดนิด)`,
+        url: APP_URL,
+        applicationCategory: "FinanceApplication",
+        operatingSystem: "Web",
+        inLanguage: "th",
+        description:
+          "ผู้ช่วยจดรายรับ-รายจ่ายด้วย AI พิมพ์ข้อความหรือถ่ายรูปสลิป ระบบแยกยอด แยกหมวด และตัดงบประมาณรายเดือนให้",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "THB" },
+      },
+      {
+        "@type": "FAQPage",
+        url: SITE_URL,
+        mainEntity: faqData.flatMap((category) =>
+          category.items.map((item: FAQItem) => ({
+            "@type": "Question",
+            name: item.question,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: item.answer,
+            },
+          })),
+        ),
+      },
+    ],
   };
 
   return (

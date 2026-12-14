@@ -1,6 +1,7 @@
 import Hero from "@/components/landing/Hero";
 import Features from "@/components/landing/Features";
 import HowItWork from "@/components/landing/HowItWork";
+import FinalCTA from "@/components/landing/FinalCTA";
 import { FAQSection } from "@/components/landing/FAQSection";
 import { FAQCategory, FAQItem } from "@/types/landing";
 
@@ -9,7 +10,6 @@ export default function Home() {
     {
       id: "general",
       title: "การใช้งานทั่วไป",
-      icon: "📱",
       items: [
         {
           question: "JodNid (จดนิด) คืออะไร?",
@@ -26,7 +26,6 @@ export default function Home() {
     {
       id: "ai-features",
       title: "ฟีเจอร์และการทำงานของ AI",
-      icon: "🤖",
       items: [
         {
           question: "พิมพ์บอก JodNid แบบไหนได้บ้าง?",
@@ -48,7 +47,6 @@ export default function Home() {
     {
       id: "dashboard",
       title: "งบประมาณและรายงาน",
-      icon: "📊",
       items: [
         {
           question: "สามารถตั้งงบประมาณ (Budget) เพื่อควบคุมค่าใช้จ่ายได้ไหม?",
@@ -65,7 +63,6 @@ export default function Home() {
     {
       id: "privacy",
       title: "ความปลอดภัยและความเป็นส่วนตัว",
-      icon: "🔒",
       items: [
         {
           question: "ข้อมูลการเงินของฉันปลอดภัยแค่ไหน?",
@@ -97,10 +94,12 @@ export default function Home() {
       <Features />
       <HowItWork />
       <FAQSection faqData={faqData} />
+      <FinalCTA />
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        // escape "<" ตามคำแนะนำของ Next — กัน XSS ถ้าวันหลังข้อความมาจากที่อื่น
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
     </main>
   );

@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_Thai } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+// IBM Plex ไม่ใช่ variable font → ต้องระบุ weight เอง
+const plexThai = IBM_Plex_Sans_Thai({
+  weight: ["400", "500", "600", "700"],
+  subsets: ["thai", "latin"],
+  variable: "--font-plex-thai",
   display: "swap",
 });
 
-const notoThai = Noto_Sans_Thai({
-  subsets: ["thai"],
-  variable: "--font-noto-thai",
+// ตัวเลขเงินในภาพจำลองใบเสร็จ
+const plexMono = IBM_Plex_Mono({
+  weight: ["500", "600"],
+  subsets: ["latin"],
+  variable: "--font-plex-mono",
   display: "swap",
 });
 
@@ -32,8 +36,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="th" className={`${inter.variable} ${notoThai.variable}`}>
-      <body className="bg-white text-slate-900 antialiased">
+    <html lang="th" className={`${plexThai.variable} ${plexMono.variable}`}>
+      <body className="bg-white text-forest antialiased">
         <Navbar />
         {children}
         <Footer />

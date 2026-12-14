@@ -13,6 +13,18 @@
   --color-primary-soft-strong: #bfefd3; /* เส้นขอบ / ring / พื้นอ่อนที่เข้มขึ้น */
   --color-on-primary: #171717; /* ตัวอักษรบนพื้น primary (ดำ ไม่ใช่ขาว — contrast ~7.9:1) */
 
+  /* Landing เวอร์ชันใหม่ — ใช้เฉพาะ jodnid-landing (ไม่มีใน dashboard) */
+  --color-forest: #13201a; /* พื้นเข้ม / ตัวอักษรหลัก */
+  --color-forest-line: #3a4a42; /* เส้นบนพื้นเข้ม */
+  --color-forest-mute: #b9c7c0; /* ข้อความรองบนพื้นเข้ม (contrast ≥ 4.5:1) */
+  --color-mint: #f3f8f5; /* พื้น hero */
+  --color-mint-line: #cde8d7;
+  --color-surface: #f6f8f7; /* พื้นการ์ด */
+  --color-line: #e4e9e6; /* เส้นขอบการ์ด */
+  --color-ink-soft: #5b6b63; /* ข้อความรองบนพื้นขาว (contrast ~5.6:1) */
+  --color-warn: #b45309; /* ตัวอักษรเตือน งบเกิน */
+  --color-warn-bar: #d97706;
+
   /* Text */
   --color-ink: #171717;
   --color-ink-secondary: #212121;

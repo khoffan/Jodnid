@@ -11,5 +11,5 @@ export const BASE_OPEN_GRAPH = {
   images: "/opengraph-image.png",
 };
 
-// TODO: ใส่อีเมลหรือช่องทางติดต่อจริงก่อน deploy — แสดงในหน้า /privacy ให้ผู้ใช้ขอลบข้อมูลตาม PDPA
-export const CONTACT_EMAIL = "[อีเมลติดต่อ]";
+// แสดงในหน้า /privacy ให้ผู้ใช้ติดต่อขอใช้สิทธิ์ตาม PDPA (เช่น ขอลบบัญชีและข้อมูล)
+export const CONTACT_EMAIL = "khoffan222@gmail.com";

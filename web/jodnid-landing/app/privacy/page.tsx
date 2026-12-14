@@ -138,7 +138,10 @@ export default function PrivacyPage() {
         <Section id="contact" title={sections[8].title}>
           <p>ทีมงาน JodNid</p>
           <p>
-            อีเมล: <span className="font-semibold text-forest">{CONTACT_EMAIL}</span>
+            อีเมล:{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="font-semibold text-primary-ink underline underline-offset-4">
+              {CONTACT_EMAIL}
+            </a>
           </p>
         </Section>
       </article>

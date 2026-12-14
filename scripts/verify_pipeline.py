@@ -589,19 +589,12 @@ def _():
         is_active = False
 
     class _FakeDBSession:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
         def exec(self, _statement):
             return _FakeQuery(_DisabledAdmin())
 
-    with patch.object(auth_module.auth, "verify_id_token", return_value={"uid": "uid-1"}), \
-         patch.object(auth_module, "Session", lambda _engine: _FakeDBSession()):
+    with patch.object(auth_module.auth, "verify_id_token", return_value={"uid": "uid-1"}):
         try:
-            auth_module.get_current_user(_Credentials())
+            auth_module.get_current_user(_Credentials(), _FakeDBSession())
             raise AssertionError("ต้องปฏิเสธ แต่กลับผ่าน")
         except HTTPException as e:
             assert e.status_code == 403, f"ควรได้ 403 แต่ได้ {e.status_code}: {e.detail}"
@@ -1057,7 +1050,7 @@ def _():
     with patch.object(auth_module.auth, "verify_id_token",
                       side_effect=ValueError("internal-secret-detail")):
         try:
-            auth_module.get_current_user(_Credentials())
+            auth_module.get_current_user(_Credentials(), None)
             raise AssertionError("ต้องปฏิเสธ")
         except HTTPException as e:
             assert e.status_code == 401, e.status_code

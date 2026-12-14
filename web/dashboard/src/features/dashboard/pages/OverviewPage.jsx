@@ -32,7 +32,7 @@ export const OverviewPage = ({ userId }) => {
     fetchOverviewStat(userId, now.getDate(), now.getMonth() + 1, now.getFullYear(), {
       silent: true,
     });
-    fetchForecast();
+    fetchForecast({ silent: true });
   });
 
   if (loading) return <div className="p-5"><LoadingSkeleton /></div>;

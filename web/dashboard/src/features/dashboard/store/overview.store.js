@@ -16,12 +16,14 @@ export const useOverviewStore = create((set) => ({
     forecast: null,
 
     // ดึงไม่ได้ก็แค่ไม่แสดงการ์ด หน้าภาพรวมยังใช้ได้
-    fetchForecast: async () => {
+    // silent: ดึงใหม่ตอนกลับเข้าแอป — พังก็คงการ์ดเดิมไว้ ไม่ให้หายไปเฉยๆ
+    fetchForecast: async ({ silent = false } = {}) => {
         try {
             const res = await api.get("/api/forecast");
             set({ forecast: res.data });
         } catch (e) {
             console.error("Fetch forecast error:", e);
+            if (silent) return;
             set({ forecast: null });
         }
     },

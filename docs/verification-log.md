@@ -12,6 +12,20 @@
 
 ---
 
+## 2026-12-14 16:40 (+07) — เก็บงานค้างจาก backlog: admin auth ใช้ `Depends(get_session)` + พาออกเมื่อหลุดสิทธิ์
+
+- `middleware/auth.py` `get_current_user` รับ session ผ่าน `Depends(get_session)` แทนเปิด `Session(engine)` เอง
+  (FastAPI แชร์ session เดียวกับ route ใน request เดียวกัน) — แก้ 2 หัวข้อใน `verify_pipeline.py` ให้ส่ง session ตรง
+- `python scripts/verify_pipeline.py` → **ผ่าน 54/54**
+- รันจริงผ่าน `TestClient` (SQLite, patch `verify_id_token`): admin ปกติ `GET /api/administrator/logs` → 200,
+  admin ถูกปิดใช้งาน → 403 "บัญชีผู้ดูแลนี้ถูกปิดใช้งาน", uid ที่ไม่ใช่ admin → 401; uvicorn จริง: ไม่มี token → 401,
+  token ปลอม → 401 ข้อความไทย
+- admin console: response interceptor พาออกจากระบบเมื่อได้ 401 หรือ 403 "ถูกปิดใช้งาน" (403 ขาดสิทธิ์ของ viewer ไม่พาออก)
+  — lint/build ผ่าน **ยังไม่ได้ทดสอบในเบราว์เซอร์** (ต้องใช้ Firebase จริง)
+- `web/admin-jodnid/package-lock.json` sync กับ `package.json` แล้ว (`npm ci` ผ่าน — เดิมพังเพราะขาด `@emnapi/runtime`)
+- dashboard: `/setup` สลับ Mobile/Web ตามจอจริง (Playwright 390 → 1200 → 390 px สลับถูก), การ์ดคาดการณ์ไม่หายเมื่อดึงใหม่
+  ตอนกลับเข้าแอปไม่สำเร็จ — lint/build ผ่าน
+
 ## 2026-12-14 11:51 (+07) — ปุ่มลบบัญชีและข้อมูลทั้งหมด (`DELETE /api/user/me`, หน้า `/account`)
 
 - `DBManagerUsers.delete_user_account()` ลบ 11 ตารางที่มี `user_id` ใน transaction เดียว (ลูกก่อนแม่),

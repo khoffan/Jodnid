@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from core.config_settings import settings
 from helper.logger import get_logger
-from model.models import Administrator, engine
+from model.models import Administrator, get_session
 
 # 1. Initialize Firebase (ควรใช้ environment variable เพื่อความปลอดภัย)
 if not firebase_admin._apps:
@@ -26,7 +26,10 @@ if not firebase_admin._apps:
 security = HTTPBearer()
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Security(security),
+    session: Session = Depends(get_session),
+) -> Administrator:
     """
     ฟังก์ชัน Dependency สำหรับตรวจสอบ Firebase ID Token
     """
@@ -37,40 +40,40 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
         decoded_token = auth.verify_id_token(token)
 
         # คืนค่าข้อมูล User (เช่น uid, email, name) ออกไปให้ Route เรียกใช้
-        # โหลด role_data มาพร้อมกัน — object ถูกใช้หลังปิด session (require_role อ่าน user.role)
+        # session มาจาก Depends(get_session) — FastAPI ใช้ตัวเดียวกับของ route ใน request เดียวกัน
+        # โหลด role_data มาพร้อมกัน (require_role อ่าน user.role)
         statement = (
             select(Administrator)
             .where(Administrator.uid == decoded_token["uid"])
             .options(selectinload(Administrator.role_data))
         )
-        with Session(engine) as session:
-            userAdmin = session.exec(statement).first()
+        userAdmin = session.exec(statement).first()
 
-            if not userAdmin:
-                # login Firebase ผ่านแต่ไม่อยู่ในตาราง Administrator
-                # เก็บไว้ดูความพยายามเข้า console
-                get_logger().info(
-                    module="admin_auth",
-                    message="uid นี้ไม่ใช่ admin",
-                    user_id=decoded_token["uid"],
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console",
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+        if not userAdmin:
+            # login Firebase ผ่านแต่ไม่อยู่ในตาราง Administrator
+            # เก็บไว้ดูความพยายามเข้า console
+            get_logger().info(
+                module="admin_auth",
+                message="uid นี้ไม่ใช่ admin",
+                user_id=decoded_token["uid"],
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
-            # ต้องเช็คด้วย ไม่งั้นการปิดใช้งาน admin ในตารางจะไม่มีผลอะไรเลย
-            if not userAdmin.is_active:
-                get_logger().info(
-                    module="admin_auth", message="admin ถูกปิดใช้งาน", user_id=userAdmin.uid
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="บัญชีผู้ดูแลนี้ถูกปิดใช้งาน",
-                )
+        # ต้องเช็คด้วย ไม่งั้นการปิดใช้งาน admin ในตารางจะไม่มีผลอะไรเลย
+        if not userAdmin.is_active:
+            get_logger().info(
+                module="admin_auth", message="admin ถูกปิดใช้งาน", user_id=userAdmin.uid
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="บัญชีผู้ดูแลนี้ถูกปิดใช้งาน",
+            )
 
-            return userAdmin
+        return userAdmin
 
     except auth.ExpiredIdTokenError:
         raise HTTPException(

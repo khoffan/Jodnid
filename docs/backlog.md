@@ -16,9 +16,6 @@ web app เป็นช่องทางเดียว (LINE bot / LIFF ถู
 ## 4. `feature/admin-fixes` — แก้แล้ว (เหลือที่ตั้งใจไม่ทำ/ยังไม่ตัดสินใจ)
 
 - ไม่ทำ UI แยกตามบทบาท และไม่แปล label เป็นไทย (admin console มีผู้ใช้คนเดียว — ตัดสินใจ 2026-09-26)
-- `get_current_user` ของ admin เปิด `Session(engine)` เอง แทน `Depends(get_session)` `middleware/auth.py`
-- admin ที่ถูกปิดใช้งานระหว่างเปิด console อยู่ยังค้างที่หน้าเดิม (ทุก call ได้ 403 + ข้อความ) จนกว่าจะ reload —
-  ยังไม่มี response interceptor ที่พาออกจากระบบ `web/admin-jodnid/src/common/lib/api.js`
 - โปรไฟล์ล้างชื่อ/เบอร์ให้ว่างไม่ได้ (`sync_administrator_profile` ข้ามค่าว่าง) `model/db/admin.py` — ตัดสินใจไม่แก้ (2026-09-26)
 
 ## 6. `hotfix/receipt-discount` — ส่วนลดในใบเสร็จ (เหลือที่ตั้งใจไม่ทำในรอบนี้)
@@ -32,5 +29,4 @@ web app เป็นช่องทางเดียว (LINE bot / LIFF ถู
 
 - วันที่ทั้งระบบเก็บแบบไม่มี timezone และใช้ `datetime.now()` ของเครื่อง server — server ต้องตั้งเป็น
   Asia/Bangkok ไม่งั้นรายการช่วง 00:00–07:00 จะตกไปวัน/เดือนก่อน (ทุกช่องทาง)
-- login บนเว็บอยู่ได้เฉพาะแท็บเดิม (`sessionStorage`) และไม่เกินอายุ ID token (~1 ชม.) — ตั้งใจตามกฎ
-  "ห้ามเก็บ token ใน localStorage" ถ้าต้องการให้อยู่นานกว่านี้ต้องทำ session ฝั่ง backend
+  → **เจ้าของโปรเจกต์เช็คเอง:** ใส่ `TZ=Asia/Bangkok` ใน Environment ของ service บน Render (ไม่ต้องแก้โค้ด)

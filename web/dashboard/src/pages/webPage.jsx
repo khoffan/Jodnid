@@ -14,6 +14,7 @@ import { MobileTabBar } from "../common/components/webComponent/MobileTabBar";
 import { TAB_BAR_SPACE } from "../common/lib/tabBar";
 import { clearSharedImage } from "../common/lib/pwa";
 import { homePath } from "../common/lib/homePath";
+import { useMediaQuery } from "../common/lib/useMediaQuery";
 import { usePushStore } from "../features/webapp/push/store/push.store";
 import { RecurringPage } from "../features/webapp/recurring/pages/RecurringPage";
 import { TrendsPage } from "../features/webapp/trends/pages/TrendsPage";
@@ -32,6 +33,8 @@ const LegacySummaryRedirect = () => {
 export default function WebPage() {
   const { userId, logout, isAuth } = useWebAuthStore();
   const navigate = useNavigate();
+  // หน้า /setup สลับแบบมือถือ/จอคอมตามจอจริง (หมุนจอ / ย่อขยายหน้าต่าง) — breakpoint เดียวกับ md
+  const isMobile = useMediaQuery("(max-width: 767px)");
 
   // มือถือเปิดแอปที่ "/" → ไปหน้าจดเลย (เฉพาะตอนเปิด ปุ่ม "ดูรายการทั้งหมด" ยังพากลับ "/" ได้)
   // navigate เปลี่ยนตัวทุกครั้งที่ path เปลี่ยน → ใช้ ref กันไม่ให้เด้งซ้ำ
@@ -83,7 +86,7 @@ export default function WebPage() {
           path="/setup"
           element={
             // มือถือ = stepper ทีละขั้น, จอคอม = หน้าเดียว (logic เดียวกันใน useOnboarding)
-            window.matchMedia("(max-width: 767px)").matches ? (
+            isMobile ? (
               <div className="px-5 pt-6 bg-white min-h-screen">
                 <MobileOnboarding userId={userId} />
               </div>

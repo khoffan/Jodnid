@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { auth } from "../../../common/firebase/firebase_config";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
-import api, { errorMessage } from "../../../common/lib/api";
+import api, { errorMessage, setOnAuthLost } from "../../../common/lib/api";
 
 const useAuthStore = create((set) => ({
   // แถว Administrator จาก backend เท่านั้น — มีค่าเมื่อผ่าน /sync แล้ว (ไม่ใช่แค่ login Firebase ได้)
@@ -73,5 +73,11 @@ const useAuthStore = create((set) => ({
     set({ user: null, isLoading: false, authError: "" });
   },
 }));
+
+// หลุดสิทธิ์ระหว่างใช้งาน (ถูกปิดใช้งาน / token ใช้ไม่ได้) → ออกจากระบบ แล้วหน้า login แสดงเหตุผล
+setOnAuthLost(async (message) => {
+  await signOut(auth);
+  useAuthStore.setState({ user: null, isLoading: false, authError: message });
+});
 
 export default useAuthStore;

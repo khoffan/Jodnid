@@ -106,18 +106,29 @@ export const OverviewPage = ({ userId }) => {
 
       <main className="-mt-8 relative bg-canvas-soft rounded-t-3xl px-4 pt-5 space-y-3">
         <ForecastCard forecast={forecast} />
-        <div className="flex justify-between items-center px-1">
+        <div className="flex justify-between items-center px-1 pt-2">
           <h2 className="text-base font-bold text-ink">หมวดหมู่</h2>
-          <Link to="/setup" className="text-sm font-semibold text-primary-ink">
+          <Link
+            to="/setup"
+            className="inline-flex items-center min-h-11 -mr-2 px-2 text-sm font-semibold text-primary-ink"
+          >
             แก้งบ
           </Link>
         </div>
         {overviewStat.categories.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2.5">
-            {overviewStat.categories.map((cat) => (
-              <CategoryItem key={cat.name} cat={cat} />
-            ))}
-          </div>
+          <section aria-label="งบแยกตามหมวด" className="bg-white rounded-panel px-4 py-3 shadow-card">
+            {/* ใช้ไปมาก → ขึ้นก่อน: หมวดที่เกินงบ/ใกล้เต็มอยู่บนสุดเสมอ */}
+            <ul className="divide-y divide-hairline">
+              {[...overviewStat.categories]
+                .sort((a, b) => b.percent - a.percent)
+                .map((cat) => (
+                  <CategoryItem key={cat.name} cat={cat} pacePercent={pacePercent} />
+                ))}
+            </ul>
+            <p className="mt-2 pt-2 border-t border-hairline text-xs text-ink-mute">
+              ขีดบนแถบ = ควรใช้ถึงวันนี้ ({pacePercent.toFixed(0)}%) ถ้าใช้เท่าๆ กันทุกวัน
+            </p>
+          </section>
         ) : (
           <p className="text-center py-6 text-ink-mute text-sm">ยังไม่มีข้อมูล</p>
         )}

@@ -254,6 +254,9 @@ npm run build && npm run lint
   startup
 - ถ้าเพิ่ม env ใหม่ ให้เติมทั้ง `Settings` และ `.env.example` (`Settings` ตั้ง `extra="ignore"` ไว้ ค่าเก่าของ
   bot ที่ค้างใน `.env` จึงไม่ทำให้แอปตาย)
+- **เวลาทั้งระบบใช้ `datetime.now()` ของเครื่อง server (ไม่เก็บ timezone)** → server ต้องตั้ง
+  `TZ=Asia/Bangkok` (ตั้งไว้แล้วบน Render) ไม่งั้นรายการช่วง 00:00–07:00 ไปลงวัน/เดือนก่อน — เช็คได้จาก
+  `server_time` ใน `GET /api/health` ต้องลงท้าย `+07:00`
 - `TEST_MODE` คือสวิตช์ dev/prod ที่เปลี่ยนพฤติกรรมจริง: ใช้ LINE Login channel ตัวไหน (`_TEST`),
   cookie session ติด `Secure` ไหม, และรูปใบเสร็จเก็บลง `uploads/` ในเครื่อง หรืออัปขึ้น Cloudinary
 - Auth มี 3 ชุดแยกกัน: ผู้ใช้ทั่วไป ([middleware/line_auth.py](middleware/line_auth.py) — cookie session

@@ -170,7 +170,14 @@ class LiffApi:
         @router.get("/health")
         def health():
             commit = settings.RENDER_GIT_COMMIT
-            return {"status": "ok", "commit": commit[:7] if commit else "local"}
+            # เวลาเครื่อง server พร้อม offset — ต้องเป็น +07:00 (TZ=Asia/Bangkok บน Render)
+            # ไม่งั้นรายการที่จดช่วง 00:00–07:00 จะไปลงวัน/เดือนก่อน เพราะระบบใช้ datetime.now()
+            server_time = datetime.now().astimezone().isoformat(timespec="seconds")
+            return {
+                "status": "ok",
+                "commit": commit[:7] if commit else "local",
+                "server_time": server_time,
+            }
 
         @router.post("/user")
         def update_user_profile(

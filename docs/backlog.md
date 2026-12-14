@@ -24,9 +24,3 @@ web app เป็นช่องทางเดียว (LINE bot / LIFF ถู
   งบแต่ละหมวดจะเพี้ยนเล็กน้อย (ยอดรวมยังถูก) `model/db/billable.py` (`_apply_discount`)
 - รายการเก่าที่ส่วนลดถูกบันทึกเป็น "ภาษีมูลค่าเพิ่ม (VAT)" ไปแล้ว ยังไม่ได้นับบน production — query อยู่ใน
   [verification-log.md](verification-log.md) รายการ 2026-10-11
-
-## 5. `feature/web-app` — แก้แล้ว (เหลือเล็กน้อย)
-
-- วันที่ทั้งระบบเก็บแบบไม่มี timezone และใช้ `datetime.now()` ของเครื่อง server — server ต้องตั้งเป็น
-  Asia/Bangkok ไม่งั้นรายการช่วง 00:00–07:00 จะตกไปวัน/เดือนก่อน (ทุกช่องทาง)
-  → **เจ้าของโปรเจกต์เช็คเอง:** ใส่ `TZ=Asia/Bangkok` ใน Environment ของ service บน Render (ไม่ต้องแก้โค้ด)

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboarding";
 
 // ---------------------------------------------------------------------------
@@ -10,6 +11,7 @@ const STEP_LABELS = ["ตั้งงบประมาณ", "หมวดหม
 const STEP_ICONS = ["💰", "🏷️", "✅"];
 
 export const MobileOnboarding = ({ userId }) => {
+  const navigate = useNavigate();
   const onboarding = useOnboarding(userId);
   const {
     setupBudgetOnly,
@@ -55,6 +57,16 @@ export const MobileOnboarding = ({ userId }) => {
 
   return (
     <div className="w-full max-w-lg mx-auto px-4">
+      {/* ผู้ใช้เก่าเข้ามาแก้งบจากแท็บ "เพิ่มเติม" — หน้านี้ไม่มีแถบเมนูล่าง ต้องมีทางออก */}
+      {setupBudgetOnly && (
+        <button
+          type="button"
+          onClick={() => navigate("/account")}
+          className="-ml-2 mb-2 min-h-11 px-2 text-sm font-semibold text-gray-500"
+        >
+          ← กลับ
+        </button>
+      )}
       {/* ── Header & mode toggle ── */}
       <div className="flex items-center justify-between mb-6 mt-2">
         <div>

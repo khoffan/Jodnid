@@ -17,7 +17,7 @@ export const BusyStatus = ({ text, startedAt }) => {
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
 
   return (
-    <div className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card px-4 py-3 shadow-overlay text-sm w-[calc(100%-2rem)] max-w-sm">
+    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-5 left-1/2 -translate-x-1/2 z-30 bg-canvas-night text-white rounded-card px-4 py-3 shadow-overlay text-sm w-[calc(100%-2rem)] max-w-sm">
       <div className="flex items-center gap-3">
         <Loader2 size={18} className="animate-spin shrink-0 text-primary" aria-hidden="true" />
         {/* อ่านออกเสียงเฉพาะตอนเปลี่ยนขั้น ไม่ใช่ทุกวินาที */}

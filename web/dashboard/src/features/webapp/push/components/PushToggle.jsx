@@ -8,8 +8,15 @@ const HINT = {
   unsupported: "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน",
 };
 
-// ปุ่มเปิด/ปิด Web Push ในเมนู
-export const PushToggle = () => {
+// สีตามพื้นที่วาง: dark = เมนูข้างจอคอม, light = หน้า "เพิ่มเติม" บนมือถือ
+const TONE = {
+  dark: { button: "text-hairline hover:bg-white/5", sub: "text-hairline", hint: "text-hairline/80" },
+  light: { button: "text-ink-secondary hover:bg-canvas-soft", sub: "text-primary-ink", hint: "text-ink-mute" },
+};
+
+// ปุ่มเปิด/ปิด Web Push
+export const PushToggle = ({ tone = "dark" }) => {
+  const t = TONE[tone];
   const { status, busy, message, init, enable, disable, sendTest } = usePushStore();
 
   useEffect(() => {
@@ -26,7 +33,7 @@ export const PushToggle = () => {
         disabled={!canToggle || busy}
         onClick={on ? disable : enable}
         aria-pressed={on}
-        className="flex items-center gap-2.5 min-h-11 -mx-3 px-3 rounded-lg text-hairline hover:bg-white/5 disabled:opacity-60"
+        className={`flex items-center gap-2.5 min-h-11 -mx-3 px-3 rounded-lg ${t.button} disabled:opacity-60`}
       >
         {on ? <Bell size={18} aria-hidden="true" /> : <BellOff size={18} aria-hidden="true" />}
         {on ? "แจ้งเตือน: เปิด" : "เปิดแจ้งเตือน"}
@@ -36,13 +43,13 @@ export const PushToggle = () => {
           type="button"
           disabled={busy}
           onClick={sendTest}
-          className="self-start text-xs underline text-hairline"
+          className={`self-start min-h-11 text-xs underline ${t.sub}`}
         >
           ทดลองส่ง
         </button>
       )}
       {(HINT[status] || message) && (
-        <p role="status" className="text-xs text-hairline/80">
+        <p role="status" className={`text-xs ${t.hint}`}>
           {message || HINT[status]}
         </p>
       )}

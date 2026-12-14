@@ -1,16 +1,33 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { ExternalLink, Trash2, UserRound } from "lucide-react";
+import {
+  ChevronRight,
+  ExternalLink,
+  LogOut,
+  Repeat,
+  SlidersHorizontal,
+  Trash2,
+  TrendingUp,
+  UserRound,
+} from "lucide-react";
 import { useWebAuthStore } from "../../auth/store/web_auth.store";
 import { usePushStore } from "../../push/store/push.store";
 import { clearOfflineQueue, useWebTransaction } from "../../transaction/store/web.transaction.store";
 import { clearSharedImage, getPushSubscription } from "../../../../common/lib/pwa";
 import { DeleteAccountDialog } from "../components/DeleteAccountDialog";
+import { PushToggle } from "../../push/components/PushToggle";
 
 const PRIVACY_URL = "https://jodnid-home.vercel.app/privacy";
 
-// หน้าบัญชี: โปรไฟล์จาก LINE + ลบบัญชีและข้อมูลทั้งหมด
-export const AccountPage = () => {
+// หน้าที่ใช้ไม่บ่อย — มือถือเข้าจากแท็บ "เพิ่มเติม" (จอคอมอยู่ในเมนูข้างแล้ว)
+const MORE_LINKS = [
+  { path: "/trends", label: "เทียบรายเดือน", icon: TrendingUp },
+  { path: "/recurring", label: "รายการประจำ", icon: Repeat },
+  { path: "/setup", label: "ตั้งงบประมาณ", icon: SlidersHorizontal },
+];
+
+// หน้าบัญชี / "เพิ่มเติม": โปรไฟล์จาก LINE, เมนูรอง (มือถือ), แจ้งเตือน, ออกจากระบบ, ลบบัญชี
+export const AccountPage = ({ onLogout }) => {
   const { user, deleteAccount } = useWebAuthStore();
   const navigate = useNavigate();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -47,6 +64,40 @@ export const AccountPage = () => {
           <p className="font-semibold text-ink truncate">{user?.name || "ผู้ใช้ JodNid"}</p>
           <p className="text-sm text-ink-mute">เข้าสู่ระบบด้วยบัญชี LINE</p>
         </div>
+      </section>
+
+      <section aria-label="เมนูเพิ่มเติม" className="md:hidden bg-white border border-hairline rounded-card overflow-hidden">
+        <ul className="divide-y divide-hairline">
+          {MORE_LINKS.map(({ path, label, icon }) => {
+            const Icon = icon;
+            return (
+              <li key={path}>
+                <button
+                  type="button"
+                  onClick={() => navigate(path)}
+                  className="w-full flex items-center gap-3 min-h-12 px-4 text-sm text-ink-secondary hover:bg-canvas-soft"
+                >
+                  <Icon size={18} className="text-ink-mute" aria-hidden="true" />
+                  <span className="flex-1 text-left">{label}</span>
+                  <ChevronRight size={16} className="text-ink-faint" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+          <li className="px-1">
+            <PushToggle tone="light" />
+          </li>
+          <li>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full flex items-center gap-3 min-h-12 px-4 text-sm text-ink-secondary hover:bg-canvas-soft"
+            >
+              <LogOut size={18} className="text-ink-mute" aria-hidden="true" />
+              ออกจากระบบ
+            </button>
+          </li>
+        </ul>
       </section>
 
       <a

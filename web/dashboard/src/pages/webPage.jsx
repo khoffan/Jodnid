@@ -10,6 +10,8 @@ import { MobileOnboarding } from "../features/dashboard/pages/MobileOnboarding";
 import { OverviewPage } from "../features/dashboard/pages/OverviewPage";
 import Dashboard from "../features/transactions/pages/Dashboard";
 import WebNavbar from "../common/components/webComponent/WebNavbar";
+import { MobileTabBar } from "../common/components/webComponent/MobileTabBar";
+import { TAB_BAR_SPACE } from "../common/lib/tabBar";
 import { clearSharedImage } from "../common/lib/pwa";
 import { homePath } from "../common/lib/homePath";
 import { usePushStore } from "../features/webapp/push/store/push.store";
@@ -92,7 +94,7 @@ export default function WebPage() {
         />
         <Route path="/recurring" element={<RecurringPage />} />
         <Route path="/trends" element={<TrendsPage />} />
-        <Route path="/account" element={<AccountPage />} />
+        <Route path="/account" element={<AccountPage onLogout={handleLogout} />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -101,7 +103,9 @@ export default function WebPage() {
   return (
     <div className="w-full min-h-screen bg-canvas-soft md:flex">
       {isAuth && <WebNavbar navigate={navigate} logout={handleLogout} />}
-      <div className="flex-1 min-w-0">{element}</div>
+      {/* มือถือ: เว้นที่ล่างให้แถบเมนู ไม่ให้บังเนื้อหาท้ายหน้า */}
+      <div className={`flex-1 min-w-0 ${isAuth ? TAB_BAR_SPACE : ""}`}>{element}</div>
+      {isAuth && <MobileTabBar navigate={navigate} />}
     </div>
   );
 }

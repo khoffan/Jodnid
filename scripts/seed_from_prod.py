@@ -13,6 +13,7 @@ TempTransactions, UserBudget ของเขา (รูปจริงไม่�
    ไฟล์ออกที่ seed_data/<ชื่อ>.json (อยู่ใน .gitignore — เป็นข้อมูลการเงินจริง ห้าม commit)
 
 2) load — เขียนลง DB ตาม DATABASE_URL ใน .env (DB ที่ใช้ dev)
+   SQLite ที่ยังไม่มีตารางจะถูกสร้างตารางให้เอง, Postgres ต้อง `alembic upgrade head` ก่อน
 
     python scripts/seed_from_prod.py load --file seed_data/khoofan.json
 
@@ -44,9 +45,9 @@ if sys.argv[1:2] == ["export"] and not os.environ.get("DATABASE_URL"):
 if sys.argv[1:2] == ["load"] and not os.environ.get("DATABASE_URL"):
     sys.exit("ไม่พบ DATABASE_URL ใน .env — ตั้งให้ชี้ไป DB ที่ใช้ dev (ไม่ใช่ production) ก่อน load")
 
-from sqlalchemy import DateTime, func, or_, text  # noqa: E402
+from sqlalchemy import DateTime, func, inspect, or_, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
-from sqlmodel import Session, create_engine, select  # noqa: E402
+from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 from model.models import (  # noqa: E402
     Attachments,
@@ -138,6 +139,13 @@ def load(args: argparse.Namespace) -> None:
     if db_fingerprint(target_url) == data["source_fingerprint"]:
         sys.exit("DATABASE_URL ชี้ไป DB เดียวกับที่ export มา (production) — ไม่โหลด")
     print(f"โหลดเข้า {engine.url.host}/{engine.url.database}")
+
+    if engine.dialect.name == "sqlite":
+        # SQLite ที่ใช้ dev มักเป็นไฟล์ใหม่ยังไม่มีตาราง — สร้างเฉพาะที่ขาด (ที่มีอยู่แล้วไม่แตะ)
+        SQLModel.metadata.create_all(engine)
+    elif not inspect(engine).has_table("users"):
+        # Postgres ต้องสร้างตารางผ่าน Alembic ไม่งั้น alembic upgrade ครั้งต่อไปจะชนตารางที่มีอยู่
+        sys.exit("DB ปลายทางยังไม่มีตาราง — รัน `alembic upgrade head` ก่อน แล้วค่อย load")
 
     with Session(engine) as session:
         for model in TABLES:

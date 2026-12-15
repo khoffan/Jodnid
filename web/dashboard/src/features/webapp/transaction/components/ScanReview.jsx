@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { money } from "../../../../common/lib/format";
 
-const money = (value) => value.toLocaleString("th-TH", { minimumFractionDigits: 2 });
 // backend เทียบชื่อหมวดจากคำสุดท้าย ("🍔 อาหาร" → "อาหาร")
 const cleanCategory = (name) => String(name || "อื่นๆ").trim().split(" ").pop();
 

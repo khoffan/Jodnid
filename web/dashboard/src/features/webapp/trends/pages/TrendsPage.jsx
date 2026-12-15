@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 import api from "../../../../common/lib/api";
 
-const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const money = (n) => Number(n).toLocaleString("th-TH", { maximumFractionDigits: 0 });
-const label = (m) => `${MONTHS[m.month - 1]} ${String((m.year + 543) % 100).padStart(2, "0")}`;
+// "ธ.ค. 69" — th-TH ให้ปี พ.ศ. 2 หลักมาเอง
+const label = (m) => new Date(m.year, m.month - 1).toLocaleDateString("th-TH", { month: "short", year: "2-digit" });
 
 // กราฟแท่งเทียบรายจ่ายรายเดือน (ทั้งหมดหรือหมวดเดียว) — series เดียว ไม่ต้องมี legend ชื่ออยู่ที่หัวกราฟ
 export const TrendsPage = () => {

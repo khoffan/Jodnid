@@ -1,17 +1,14 @@
 import { useState } from "react";
 import { Plus, Save, X } from "lucide-react";
 import useConfigStore from "../store/system-config.store";
-import Switch from "../../../common/components/Switch";
-import { Alert } from "../../../common/components/ui";
+import { Alert, Modal, Toggle } from "../../../common/components/ui";
 
 const EMPTY_FORM = { name: "", key: "", value: "", value_type: "string", description: "" };
-const NO_ERRORS = { name: "", key: "", value: "", value_type: "", description: "" };
 
 export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
   const createConfig = useConfigStore((state) => state.createConfig);
   const [useTextArea, setUseTextArea] = useState(false);
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [formError, setFormError] = useState(NO_ERRORS);
   // error จาก backend (ชื่อซ้ำ, ค่าผิดชนิด ฯลฯ) แสดงใน modal แทน alert()
   const [submitError, setSubmitError] = useState("");
 
@@ -20,29 +17,15 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
   // ปิดแล้วล้างฟอร์ม — เปิดครั้งหน้าจะได้ไม่เห็นค่า/ข้อความ error ค้าง
   const close = () => {
     setFormData(EMPTY_FORM);
-    setFormError(NO_ERRORS);
     setSubmitError("");
     setUseTextArea(false);
     onOpenChange(false);
   };
 
-  // แสดง error ทีละช่อง และล้าง error ของช่องที่แก้แล้ว
-  const fail = (field, message) => setFormError({ ...NO_ERRORS, [field]: message });
-
-  const handleSubmit = async () => {
-    const keyRegex = /^[a-z0-9_]+$/;
-    if (!formData.name) return fail("name", "Display Name is required");
-    if (!keyRegex.test(formData.key)) {
-      return fail("key", "Key ต้องเป็นตัวเล็กและใช้ _ เท่านั้น (snake_case)");
-    }
-    // string ว่างได้ ชนิดอื่นต้องมีค่า (backend ตรวจรูปแบบตามชนิดอีกชั้น)
-    if (!formData.value && formData.value_type !== "string") {
-      return fail("value", "Value is required");
-    }
-    if (!formData.value_type) return fail("value_type", "Value type is required");
-    if (!formData.description) return fail("description", "Description is required");
-
-    setFormError(NO_ERRORS);
+  // ช่องว่าง / key ผิดรูปแบบ: browser ตรวจจาก required + pattern ก่อนถึง onSubmit
+  // (backend ตรวจรูปแบบค่าตามชนิดอีกชั้น)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     setSubmitError("");
     const result = await createConfig(formData);
     if (result.success) {
@@ -53,13 +36,8 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-night/50 p-4">
-      <div
-        className="bg-white rounded-[14px] shadow-xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-config-modal-title"
-      >
+    <Modal onClose={close} labelledBy="create-config-modal-title">
+      <form onSubmit={handleSubmit} className="contents">
         <div className="flex items-center justify-between px-6 py-4 border-b border-line-soft">
           <div className="flex items-center gap-2 text-brand">
             <Plus size={20} />
@@ -71,7 +49,9 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
             </h2>
           </div>
           <button
+            type="button"
             onClick={close}
+            aria-label="Close"
             className="p-2 text-muted hover:text-ink hover:bg-line-soft rounded-lg transition-colors"
           >
             <X size={20} />
@@ -85,6 +65,7 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
             </label>
             <input
               type="text"
+              required
               placeholder="เช่น เปิดปิดระบบ OCR"
               className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
               value={formData.name}
@@ -92,9 +73,6 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                 setFormData({ ...formData, name: e.target.value })
               }
             />
-            {formError.name && (
-              <p className="text-red-700 text-xs">{formError.name}</p>
-            )}
           </div>
 
           <div className="space-y-1">
@@ -103,6 +81,9 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
             </label>
             <input
               type="text"
+              required
+              pattern="[a-z0-9_]+"
+              title="ตัวเล็ก ตัวเลข และ _ เท่านั้น (snake_case)"
               placeholder="เช่น is_ocr_active"
               className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
               value={formData.key}
@@ -110,9 +91,6 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                 setFormData({ ...formData, key: e.target.value })
               }
             />
-            {formError.key && (
-              <p className="text-red-700 text-xs">{formError.key}</p>
-            )}
           </div>
 
           <div className="flex gap-3">
@@ -135,9 +113,6 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                 <option value="int">Integer</option>
                 <option value="json">JSON</option>
               </select>
-              {formError.value_type && (
-                <p className="text-red-700 text-xs">{formError.value_type}</p>
-              )}
             </div>
 
             <div className="space-y-1 flex-1">
@@ -147,9 +122,8 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                   {useTextArea ? "Textarea" : "Input"}
                 </span>
 
-                {/* Switch Container */}
                 {formData.value_type === "string" && (
-                  <Switch onChange={setUseTextArea} value={useTextArea} />
+                  <Toggle checked={useTextArea} label="Multi-line value" onChange={setUseTextArea} />
                 )}
               </div>
               {formData.value_type === "boolean" && (
@@ -166,6 +140,7 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
               )}
               {formData.value_type === "json" && (
                 <textarea
+                  required
                   className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
                   value={formData.value}
                   onChange={(e) =>
@@ -187,6 +162,7 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                 (formData.value_type === "string" && !useTextArea)) && (
                 <input
                   type="text"
+                  required={formData.value_type === "int"}
                   placeholder="ค่าเริ่มต้น"
                   className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition"
                   value={formData.value}
@@ -194,9 +170,6 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                     setFormData({ ...formData, value: e.target.value })
                   }
                 />
-              )}
-              {formError.value && (
-                <p className="text-red-700 text-xs">{formError.value}</p>
               )}
             </div>
           </div>
@@ -206,6 +179,7 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
               Description
             </label>
             <textarea
+              required
               placeholder="คำอธิบายการใช้งาน..."
               className="w-full px-3 py-2.5 bg-white border border-field rounded-[10px] outline-none focus:ring-2 focus:ring-brand/15 focus:border-brand transition min-h-[80px]"
               value={formData.description}
@@ -213,9 +187,6 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
                 setFormData({ ...formData, description: e.target.value })
               }
             />
-            {formError.description && (
-              <p className="text-red-700 text-xs">{formError.description}</p>
-            )}
           </div>
         </div>
 
@@ -227,20 +198,21 @@ export const CreateConfigModal = ({ isOpen, onOpenChange }) => {
 
         <div className="px-6 py-4 border-t border-line-soft flex justify-end gap-2">
           <button
+            type="button"
             onClick={close}
             className="h-11 px-4 font-medium text-ink-soft hover:bg-line-soft rounded-[10px] transition-colors"
           >
             ยกเลิก
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
             className="flex items-center gap-2 h-11 px-4 font-semibold text-white bg-brand hover:bg-brand-hover rounded-[10px] transition-colors"
           >
             <Save size={16} />
             ยืนยันการสร้าง
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 };

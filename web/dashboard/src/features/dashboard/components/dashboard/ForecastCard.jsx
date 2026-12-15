@@ -1,6 +1,6 @@
 import { TrendingUp } from "lucide-react";
+import { baht } from "../../../../common/lib/format";
 
-const baht = (value) => `฿${Math.round(value).toLocaleString()}`;
 
 // คาดยอดสิ้นเดือน — ตัวเลขชุดเดียวกับ push คาดการณ์งบของ cron budget-forecast
 export const ForecastCard = ({ forecast }) => {

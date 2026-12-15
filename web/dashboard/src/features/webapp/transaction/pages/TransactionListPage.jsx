@@ -13,31 +13,7 @@ import {
 } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction, WEB_PAGE_SIZE } from "../store/web.transaction.store";
-
-const MONTHS = [
-  "มกราคม",
-  "กุมภาพันธ์",
-  "มีนาคม",
-  "เมษายน",
-  "พฤษภาคม",
-  "มิถุนายน",
-  "กรกฎาคม",
-  "สิงหาคม",
-  "กันยายน",
-  "ตุลาคม",
-  "พฤศจิกายน",
-  "ธันวาคม",
-];
-
-const money = (value) =>
-  Number(value || 0).toLocaleString("th-TH", { minimumFractionDigits: 2 });
-
-// วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้เมื่อวาน)
-const toLocalDate = (value) => {
-  const d = new Date(value);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+import { dayLabel, localDate, money, thMonth } from "../../../../common/lib/format";
 
 const formatDate = (value) =>
   new Date(value).toLocaleDateString("th-TH", {
@@ -51,26 +27,14 @@ const formatDate = (value) =>
 const formatTime = (value) =>
   new Date(value).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
 
-// ป้ายหัวกลุ่มวันแบบหน้าสรุป: "วันนี้ · 14 ธ.ค." / "เมื่อวาน · 13 ธ.ค." / "ศ. 11 ธ.ค."
-const dayLabel = (key) => {
-  const [y, m, d] = key.split("-").map(Number);
-  const day = new Date(y, m - 1, d);
-  const short = day.toLocaleDateString("th-TH", { day: "numeric", month: "short" });
-  const today = toLocalDate(new Date());
-  const yesterday = toLocalDate(new Date(Date.now() - 86400000));
-  if (key === today) return `วันนี้ · ${short}`;
-  if (key === yesterday) return `เมื่อวาน · ${short}`;
-  return day.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short" });
-};
-
 // มือถือ: รายการเรียงใหม่→เก่าอยู่แล้ว จัดกลุ่มตามวันตามลำดับเดิม
 const groupByDay = (items) => {
   const groups = [];
   for (const tx of items) {
-    const key = toLocalDate(tx.transaction_date);
+    const key = localDate(tx.transaction_date);
     let g = groups[groups.length - 1];
     if (!g || g.key !== key) {
-      g = { key, label: dayLabel(key), spent: 0, items: [] };
+      g = { key, label: dayLabel(new Date(tx.transaction_date)), spent: 0, items: [] };
       groups.push(g);
     }
     if (tx.transaction_type !== "income") g.spent += Number(tx.amount || 0);
@@ -86,7 +50,7 @@ const EditTransactionModal = ({ tx, categories, onClose, onSaved, onDelete }) =>
     amount: String(tx.amount),
     category_id: tx.category_id ?? "",
     type: tx.transaction_type,
-    date: toLocalDate(tx.transaction_date),
+    date: localDate(tx.transaction_date),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -183,7 +147,7 @@ const EditTransactionModal = ({ tx, categories, onClose, onSaved, onDelete }) =>
             type="date"
             className={input}
             value={form.date}
-            max={toLocalDate(new Date())}
+            max={localDate(new Date())}
             onChange={(e) => setForm({ ...form, date: e.target.value })}
           />
         </div>
@@ -328,7 +292,7 @@ export default function TransactionListPage() {
               <ChevronLeft size={20} aria-hidden="true" />
             </button>
             <p className="flex-1 text-center text-lg font-extrabold text-ink">
-              {searching && search.allTime ? "ทุกเดือน" : `${MONTHS[month - 1]} ${year + 543}`}
+              {searching && search.allTime ? "ทุกเดือน" : `${thMonth(new Date(year, month - 1))}`}
             </p>
             <button
               type="button"
@@ -348,7 +312,7 @@ export default function TransactionListPage() {
             <p className="text-sm text-ink-mute mt-1">
               {searching && search.allTime
                 ? "ผลค้นหาจากทุกเดือน"
-                : `สรุปรายรับ-รายจ่ายประจำเดือน ${MONTHS[month - 1]} ${year + 543}`}
+                : `สรุปรายรับ-รายจ่ายประจำเดือน ${thMonth(new Date(year, month - 1))}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -357,7 +321,7 @@ export default function TransactionListPage() {
               value={month}
               onChange={(e) => changeFilter(setMonth)(Number(e.target.value))}
             >
-              {MONTHS.map((name, i) => (
+              {Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleDateString("th-TH", { month: "long" })).map((name, i) => (
                 <option key={name} value={i + 1}>
                   {name}
                 </option>

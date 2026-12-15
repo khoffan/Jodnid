@@ -4,24 +4,12 @@ import { useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import useTransactionStore from "../store/useTransectionStore";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
+import { addDays, baht, dayLabel, localDate, thDay, thMonth } from "../../../common/lib/format";
 
 // วันที่ตามเวลาเครื่อง ตัดเวลาทิ้ง (เทียบวันด้วย getTime ได้)
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 // วันสุดท้ายของเดือน (month เริ่มที่ 1): วันที่ 0 ของเดือนถัดไป
 const daysIn = (year, month) => new Date(year, month, 0).getDate();
-const pad = (n) => String(n).padStart(2, "0");
-const toInputDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const baht = (n) => `฿${Math.round(n).toLocaleString("th-TH")}`;
-const thMonth = (d) => d.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
-const thDay = (d) => d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short" });
-
-const dayLabel = (d, today) => {
-  if (d.getTime() === today.getTime()) return `วันนี้ · ${d.toLocaleDateString("th-TH", { day: "numeric", month: "short" })}`;
-  if (d.getTime() === addDays(today, -1).getTime())
-    return `เมื่อวาน · ${d.toLocaleDateString("th-TH", { day: "numeric", month: "short" })}`;
-  return thDay(d);
-};
 
 const card = "bg-white border border-hairline rounded-panel";
 const field =
@@ -105,7 +93,7 @@ const Dashboard = ({ userId }) => {
     let g = groups.find((x) => x.key === key);
     if (!g) {
       const [d, m, y] = tx.date.split("/").map(Number);
-      g = { key, label: isDaily ? "" : dayLabel(new Date(y, m - 1, d), today), spent: 0, items: [] };
+      g = { key, label: isDaily ? "" : dayLabel(new Date(y, m - 1, d)), spent: 0, items: [] };
       groups.push(g);
     }
     if (tx.type === "expense") g.spent += tx.amount;
@@ -149,8 +137,8 @@ const Dashboard = ({ userId }) => {
               <h1 className="text-lg md:text-[26px] font-extrabold">{thMonth(date)}</h1>
               <input
                 type="date"
-                value={toInputDate(date)}
-                max={toInputDate(today)}
+                value={localDate(date)}
+                max={localDate(today)}
                 onClick={openPicker}
                 onChange={(e) => e.target.value && pick(new Date(`${e.target.value}T00:00`))}
                 className={field}

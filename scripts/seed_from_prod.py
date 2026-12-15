@@ -23,11 +23,26 @@ TempTransactions, UserBudget ของเขา (รูปจริงไม่�
 import argparse
 import hashlib
 import json
+import os
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from dotenv import load_dotenv  # noqa: E402
+
+# อ่าน .env ที่ root ของโปรเจกต์ (ไม่ขึ้นกับว่ารันจากโฟลเดอร์ไหน)
+load_dotenv(ROOT / ".env")
+
+# import model.models สร้าง engine จาก DATABASE_URL ทันที (os.getenv) — export ไม่ได้ใช้ DB ในเครื่องเลย
+# จึงไม่บังคับให้มี: ใส่ SQLite ชั่วคราวไว้ให้ import ผ่าน (ไม่มีการต่อจริง ไฟล์ไม่ถูกสร้าง)
+if sys.argv[1:2] == ["export"] and not os.environ.get("DATABASE_URL"):
+    os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(tempfile.gettempdir()) / "jodnid_unused.db")
+if sys.argv[1:2] == ["load"] and not os.environ.get("DATABASE_URL"):
+    sys.exit("ไม่พบ DATABASE_URL ใน .env — ตั้งให้ชี้ไป DB ที่ใช้ dev (ไม่ใช่ production) ก่อน load")
 
 from sqlalchemy import DateTime, func, or_, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
@@ -43,7 +58,7 @@ from model.models import (  # noqa: E402
     engine,
 )
 
-OUT_DIR = Path(__file__).resolve().parent.parent / "seed_data"
+OUT_DIR = ROOT / "seed_data"
 # ลำดับนี้คือลำดับ insert ตอน load — ตารางที่ถูกอ้างถึง (FK) ต้องมาก่อน
 TABLES = [Users, Categories, Attachments, Transactions, TempTransactions, UserBudget]
 

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import useTransactionStore from "../store/useTransectionStore";
 import LoadingSkeleton from "../../../common/components/loading/LoadindSkeleton";
 import { addDays, baht, dayLabel, localDate, thDay, thMonth } from "../../../common/lib/format";
+import { DateField } from "../../../common/components/DateField";
 
 // วันที่ตามเวลาเครื่อง ตัดเวลาทิ้ง (เทียบวันด้วย getTime ได้)
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -14,14 +15,6 @@ const daysIn = (year, month) => new Date(year, month, 0).getDate();
 const card = "bg-white border border-hairline rounded-panel";
 const field =
   "min-h-11 px-3 rounded-card border border-hairline-strong bg-white text-sm font-semibold text-ink outline-none focus:ring-2 focus:ring-primary cursor-pointer";
-// คลิกตรงไหนของช่องก็เปิดปฏิทิน (ปกติต้องกดไอคอนเล็กๆ) — บางเบราว์เซอร์/iframe โยน error ปล่อยผ่าน
-const openPicker = (e) => {
-  try {
-    e.currentTarget.showPicker?.();
-  } catch {
-    /* ไม่มี showPicker ก็พิมพ์/กดไอคอนเองได้ */
-  }
-};
 
 const Dashboard = ({ userId }) => {
   const navigate = useNavigate();
@@ -135,12 +128,10 @@ const Dashboard = ({ userId }) => {
           {isDaily ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className="text-lg md:text-[26px] font-extrabold">{thMonth(date)}</h1>
-              <input
-                type="date"
+              <DateField
                 value={localDate(date)}
                 max={localDate(today)}
-                onClick={openPicker}
-                onChange={(e) => e.target.value && pick(new Date(`${e.target.value}T00:00`))}
+                onChange={(v) => v && pick(new Date(`${v}T00:00`))}
                 className={field}
                 aria-label="เลือกวัน"
               />

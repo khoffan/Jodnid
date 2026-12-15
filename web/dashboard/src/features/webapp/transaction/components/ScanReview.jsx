@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { money } from "../../../../common/lib/format";
+import { DateField } from "../../../../common/components/DateField";
 
 // backend เทียบชื่อหมวดจากคำสุดท้าย ("🍔 อาหาร" → "อาหาร")
 const cleanCategory = (name) => String(name || "อื่นๆ").trim().split(" ").pop();
@@ -105,16 +106,16 @@ export const ScanReview = ({ scan, categories, today, saving, error, onSave, onC
         </div>
       ))}
 
-      <label className="flex items-center justify-between gap-3 text-sm font-semibold text-ink-mute">
+      <div className="flex items-center justify-between gap-3 text-sm font-semibold text-ink-mute">
         วันที่
-        <input
-          type="date"
+        <DateField
           value={date}
           max={today}
-          onChange={(e) => setDate(e.target.value || today)}
+          onChange={(v) => setDate(v || today)}
           className={`${field} text-ink`}
+          aria-label="วันที่"
         />
-      </label>
+      </div>
       <p className="flex justify-between font-bold text-lg border-t border-hairline pt-3">
         <span>รวม</span>
         <span>฿{money(total)}</span>

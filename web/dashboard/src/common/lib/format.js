@@ -19,6 +19,22 @@ export const localDate = (value = new Date()) => {
 
 // "ธันวาคม 2569"
 export const thMonth = (d) => d.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
+// "15 ธ.ค. 2569" — รับ "YYYY-MM-DD" (ค่าจาก <input type="date">) หรือ Date
+export const thDate = (value) =>
+  (typeof value === "string" ? new Date(`${value}T00:00`) : value).toLocaleDateString("th-TH", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+// "15 ธ.ค. 2569 08:48" — เวลาของรายการจาก API
+export const thDateTime = (value) =>
+  new Date(value).toLocaleString("th-TH", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 // "อ. 15 ธ.ค."
 export const thDay = (d) => d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short" });
 

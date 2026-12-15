@@ -9,6 +9,7 @@ import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
 import { takeSharedImage } from "../../../../common/lib/pwa";
 import { addDays, localDate, money } from "../../../../common/lib/format";
+import { DateField } from "../../../../common/components/DateField";
 
 // ถาม backend ว่า AI จัดหมวดเสร็จหรือยัง ทุก 3 วินาที ไม่เกิน 60 วินาที แล้วโชว์ผลเด่นไว้ 4 วินาที
 const AI_POLL_MS = 3000;
@@ -680,17 +681,14 @@ export default function AddTransactionPage() {
                   <button type="button" onClick={() => setDate(localDate(addDays(new Date(), -1)))} className={chip(date === localDate(addDays(new Date(), -1)))}>
                     เมื่อวาน
                   </button>
-                  <label className="flex-1 min-w-40">
-                    <span className="sr-only">เลือกวันที่อื่น</span>
-                    <input
-                      type="date"
-                      value={date}
-                      max={localDate()}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full min-h-11 px-3 border border-hairline-strong rounded-full text-sm outline-none focus:border-primary"
-                      required
-                    />
-                  </label>
+                  <DateField
+                    value={date}
+                    max={localDate()}
+                    onChange={setDate}
+                    className="flex-1 min-w-40 min-h-11 px-3 border border-hairline-strong rounded-full text-sm"
+                    aria-label="เลือกวันที่อื่น"
+                    required
+                  />
                 </div>
               </div>
             )}

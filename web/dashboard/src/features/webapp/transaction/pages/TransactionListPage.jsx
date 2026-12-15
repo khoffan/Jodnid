@@ -13,16 +13,8 @@ import {
 } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction, WEB_PAGE_SIZE } from "../store/web.transaction.store";
-import { dayLabel, localDate, money, thMonth } from "../../../../common/lib/format";
-
-const formatDate = (value) =>
-  new Date(value).toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+import { dayLabel, localDate, money, thDateTime, thMonth } from "../../../../common/lib/format";
+import { DateField } from "../../../../common/components/DateField";
 
 const formatTime = (value) =>
   new Date(value).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
@@ -143,12 +135,12 @@ const EditTransactionModal = ({ tx, categories, onClose, onSaved, onDelete }) =>
               </option>
             ))}
           </select>
-          <input
-            type="date"
+          <DateField
             className={input}
             value={form.date}
             max={localDate(new Date())}
-            onChange={(e) => setForm({ ...form, date: e.target.value })}
+            onChange={(date) => setForm({ ...form, date })}
+            aria-label="วันที่"
           />
         </div>
 
@@ -602,7 +594,7 @@ export default function TransactionListPage() {
                   key={tx.id}
                   className="grid grid-cols-[150px_minmax(0,1fr)_200px_120px_80px] items-center min-h-12 text-sm border-b border-gray-100 hover:bg-canvas-soft"
                 >
-                  <span className="text-ink-mute text-[13px]">{formatDate(tx.transaction_date)}</span>
+                  <span className="text-ink-mute text-[13px]">{thDateTime(tx.transaction_date)}</span>
                   <span className="font-semibold text-ink truncate pr-3">{tx.item_name}</span>
                   <span className="truncate pr-3">
                     {tx.category_icon} {tx.category_name}

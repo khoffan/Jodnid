@@ -3,7 +3,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import case, update
@@ -250,6 +250,41 @@ class DBManagerTransactions:
             moved += 1
         session.commit()
         return moved
+
+    @staticmethod
+    def find_recent_scan_duplicate(
+        session: Session, user_id: str, total: float, now: Optional[datetime] = None, days: int = 7
+    ) -> Optional[Dict[str, Any]]:
+        """ชุดรายการจากรูป (มีไฟล์แนบ) ที่ยอดรวมเท่ากับ `total` ภายใน `days` วันที่ผ่านมา — ไว้เตือนสลิปซ้ำ
+
+        เทียบทั้งชุด (undo_token เดียวกัน) เพราะใบเสร็จหลายบรรทัดถูกแยกเป็นหลายแถว และส่วนลดถูกกระจายไปแล้ว
+        ผลรวมของชุดจึงเท่ากับยอดสุทธิของใบ — เป็นแค่คำเตือน จ่ายยอดเท่ากันซ้ำได้จริง ไม่บล็อกการบันทึก
+        """
+        if not total or total <= 0:
+            return None
+        since = (now or datetime.now()) - timedelta(days=days)
+        batch_total = func.sum(Transactions.amount)
+        row = session.exec(
+            select(
+                func.min(Transactions.item_name),
+                func.count(),
+                batch_total,
+                func.max(Transactions.transaction_date),
+            )
+            .where(
+                Transactions.user_id == user_id,
+                col(Transactions.attachment_id).is_not(None),
+                col(Transactions.undo_token).is_not(None),
+                Transactions.transaction_date >= since,
+            )
+            .group_by(Transactions.undo_token)
+            .having(func.abs(batch_total - total) < 0.01)
+            .order_by(func.max(Transactions.transaction_date).desc())
+        ).first()
+        if not row:
+            return None
+        item_name, count, amount, date = row
+        return {"item_name": item_name, "count": count, "total": round(amount, 2), "date": date}
 
     @staticmethod
     def get_batch_categories(

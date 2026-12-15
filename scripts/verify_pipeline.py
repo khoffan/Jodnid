@@ -1395,6 +1395,40 @@ def _():
     return "รูปคนอื่นถูกปฏิเสธ, 100 − 10 = ตัดงบ 90"
 
 
+@check("สแกนสลิปซ้ำ: เตือนเมื่อชุดจากรูปยอดรวมเท่ากันใน 7 วัน ไม่นับข้อความ/คนอื่น/เกินช่วง")
+def _():
+    from datetime import timedelta
+
+    from model.db import DBManagerTransactions
+    from model.models import Attachments
+
+    find = DBManagerTransactions.find_recent_scan_duplicate
+    with _sqlite_session() as s:
+        now, _food, _travel = _seed_web_world(s)
+        s.add(Attachments(id="att_dup", user_id="U_A", file_path="x.jpg", file_type="image/jpeg"))
+        s.commit()
+        items = [
+            {"note": n, "amount": a, "category": "อาหาร", "is_actual_item": True, "source_type": "image"}
+            for n, a in (("ข้าว", 80), ("น้ำ", 20))
+        ]
+        DBManagerTransactions.confirm_and_save_transaction(
+            s, user_id="U_A", items=items, attachment_id="att_dup"
+        )
+        hit = find(s, "U_A", 100.0)
+        assert hit and hit["count"] == 2 and hit["total"] == 100, hit
+        assert find(s, "U_A", 100.004), "ปัดเศษสตางค์แล้วไม่เจอ"
+        assert find(s, "U_A", 101) is None, "ยอดต่างกันแต่ยังเตือน"
+        assert find(s, "U_B", 100) is None, "เห็นสลิปของคนอื่น"
+        assert find(s, "U_A", 100, now=now + timedelta(days=8)) is None, "เกิน 7 วันยังเตือน"
+        assert find(s, "U_A", 0) is None
+        # รายการที่จดด้วยข้อความ (ไม่มีรูปแนบ) ยอดเท่ากันไม่นับ
+        DBManagerTransactions.confirm_and_save_transaction(
+            s, user_id="U_A", items=[{"note": "ค่าข้าว", "amount": 55, "category": "อาหาร"}]
+        )
+        assert find(s, "U_A", 55) is None, "รายการจากข้อความถูกนับเป็นสลิปซ้ำ"
+    return "ชุด 80+20 เจอที่ 100, ยอดต่าง/คนอื่น/เกิน 7 วัน/ข้อความ ไม่เตือน"
+
+
 @check("แก้รายการบนเว็บแล้วย้ายยอดงบตามหมวด/จำนวน/ชนิด")
 def _():
     from model.db import DBManagerTransactions

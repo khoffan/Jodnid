@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
-import { money } from "../../../../common/lib/format";
+import { money, thDate } from "../../../../common/lib/format";
 import { DateField } from "../../../../common/components/DateField";
 
 // backend เทียบชื่อหมวดจากคำสุดท้าย ("🍔 อาหาร" → "อาหาร")
@@ -35,6 +35,14 @@ export const ScanReview = ({ scan, categories, today, saving, error, onSave, onC
   return (
     <section aria-label="ตรวจรายการจากรูป" className="bg-white rounded-card p-4 space-y-3 mb-4">
       <h2 className="font-bold">ตรวจก่อนบันทึก ({items.length} รายการ)</h2>
+      {scan.possible_duplicate && (
+        <p role="alert" className="text-sm bg-amber-50 border border-amber-300 rounded-control p-3">
+          ⚠️ สลิปนี้อาจเคยจดแล้ว: {scan.possible_duplicate.item_name}
+          {scan.possible_duplicate.count > 1 && ` และอีก ${scan.possible_duplicate.count - 1} รายการ`} ฿
+          {money(scan.possible_duplicate.total)} เมื่อ {thDate(new Date(scan.possible_duplicate.date))}
+          {" "}— ตรวจก่อนกดบันทึก
+        </p>
+      )}
       {mismatch && (
         <p role="alert" className="text-sm bg-amber-50 border border-amber-300 rounded-control p-3">
           ⚠️ ยอดรวมไม่ตรงกับใบเสร็จ (บนใบ ฿{money(scan.grand_total)}) กรุณาตรวจรายการ

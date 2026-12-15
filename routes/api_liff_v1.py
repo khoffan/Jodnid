@@ -460,7 +460,16 @@ class LiffApi:
             attachment_id = saved_path and DBManagerTransactions.create_attachment_record(
                 db, user_id=user_id, file_path=saved_path
             )
-            return {**build_temp_edit_view(ocr["text"]), "attachment_id": attachment_id}
+            view = build_temp_edit_view(ocr["text"])
+            # ยอดสุทธิของใบ: ใช้ grand_total ที่อ่านได้ ไม่มีก็รวมเอง (ราคาเต็ม − ส่วนลด)
+            try:
+                net = float(view["grand_total"])
+            except (TypeError, ValueError):
+                net = sum(float(i.get("amount") or 0) for i in view["items"]) - sum(
+                    float(d["amount"]) for d in view["discounts"]
+                )
+            duplicate = DBManagerTransactions.find_recent_scan_duplicate(db, user_id, net)
+            return {**view, "attachment_id": attachment_id, "possible_duplicate": duplicate}
 
         # --- Web Push: public key ไม่ใช่ความลับ ส่งจาก backend แทน VITE_* จะได้มีที่ตั้งค่าที่เดียว ---
         @router.get("/web/push/key")

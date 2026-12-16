@@ -13,7 +13,7 @@ export default function AuthGuard() {
     }
   }, [user, isLoading, navigate]);
 
-  // 1. ระหว่างที่ Firebase กำลังเช็คสถานะ (isLoading) ให้โชว์หน้าโหลดนวลๆ
+  // 1. ระหว่างถาม backend ว่า session ยังใช้ได้ไหม (isLoading) ให้โชว์หน้าโหลด
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-canvas">

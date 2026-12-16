@@ -29,8 +29,6 @@ class Settings(BaseSettings):
     CLOUNDIARY_NAME: str
     CLOUDINARY_API_KEY: str
     CLOUDINARY_API_SECRET: str
-    # Firebase
-    FIREBASE_ACCOUNT_KEY: str
     # Web Push (VAPID) — สร้างด้วย `python scripts/gen_vapid_keys.py`; ไม่ตั้ง = ไม่มีแจ้งเตือนเลย
     VAPID_PUBLIC_KEY: Optional[str] = None
     VAPID_PRIVATE_KEY: Optional[str] = None

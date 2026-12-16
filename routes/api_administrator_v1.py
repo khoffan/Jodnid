@@ -316,35 +316,6 @@ class AdministratorAPIs:
             audit_log(logger, user, "refresh_config_cache")
             return {"success": True, "message": "ล้างแคชการตั้งค่าเรียบร้อยแล้ว"}
 
-        # administrator service
-        @router.post("/sync")
-        def sync_data(
-            data: dict,
-            db: Session = Depends(get_session),
-            user: Administrator = Depends(get_current_user),
-        ):
-            """
-            อัปเดตโปรไฟล์ของ admin ให้ตรงกับ Firebase หลังล็อกอิน
-
-            ยึด uid จาก token ที่ verify แล้วเท่านั้น ไม่เชื่อค่าใน body เพราะเป็น endpoint
-            ที่ตัดสินสิทธิ์ และตัว `sync_administrator_profile` จะไม่สร้าง admin ใหม่ให้
-            """
-            # ไม่รับ email จาก body — email คือ actor ใน audit log ถ้าแก้เองได้ก็ปลอมตัวในบันทึกได้
-            # (email ถูกตั้งตอน seed_admin.py)
-            result = DBManagerAdmin.sync_administrator_profile(
-                db,
-                uid=user.uid,
-                name=data.get("name"),
-                phone=data.get("phone"),
-                profile=data.get("profile"),
-            )
-            logger.info(
-                module="administrator",
-                message=f"profile sync for uid: {user.uid} success: {result.get('success')}",
-                user_id=user.id,
-            )
-            return result
-
         @router.post("/config/create")
         def create_system_configuration(
             data: dict,

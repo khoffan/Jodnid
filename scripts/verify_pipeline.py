@@ -486,10 +486,7 @@ def _():
         if not guarded:
             missing.append(f"{next(iter(route.methods))} {route.path}")
 
-    # /sync เป็นการอัปเดตโปรไฟล์ตัวเอง ไม่ใช่การแก้ข้อมูลระบบ จึงยกเว้นได้
-    missing = [
-        item for item in missing if not item.endswith("/sync") and item not in _ADMIN_PUBLIC_ROUTES
-    ]
+    missing = [item for item in missing if item not in _ADMIN_PUBLIC_ROUTES]
     assert not missing, f"route ที่เขียนข้อมูลแต่ไม่เช็คบทบาท: {', '.join(missing)}"
     return f"ตรวจ {checked} route ที่เขียนข้อมูล"
 
@@ -574,44 +571,22 @@ def _():
     return "signature ถูก และเรียกได้จริง"
 
 
-@check("sync_administrator_profile ไม่สร้าง admin ใหม่ให้ uid ที่ไม่มีสิทธิ์")
-def _():
-    from model.db import DBManagerAdmin
-
-    session = _FakeSession(None)  # ไม่พบ uid นี้ในตาราง
-    result = DBManagerAdmin.sync_administrator_profile(
-        session, uid="uid-ที่ไม่เคยมี", email="attacker@example.com"
-    )
-    assert result["success"] is False, "ต้องปฏิเสธ ไม่ใช่สร้างให้"
-    assert not session.added, "ห้ามเขียนแถวใหม่ลงตาราง Administrator"
-    assert session.commits == 0, "ห้าม commit อะไรทั้งสิ้น"
-    return "ปฏิเสธและไม่เขียน DB"
-
-
 @check("get_current_user ปฏิเสธ admin ที่ถูกปิดใช้งาน")
 def _():
     from fastapi import HTTPException
 
     import middleware.auth as auth_module
 
-    class _Credentials:
-        credentials = "fake-token"
-
-    class _NoCookieRequest:
-        cookies: dict = {}
-
     class _DisabledAdmin:
         id = "admin-1"
-        uid = "uid-1"
         is_active = False
 
-    class _FakeDBSession:
-        def exec(self, _statement):
-            return _FakeQuery(_DisabledAdmin())
-
-    with patch.object(auth_module.auth, "verify_id_token", return_value={"uid": "uid-1"}):
+    request = type("R", (), {"cookies": {auth_module.ADMIN_SESSION_COOKIE: "tok"}})()
+    with patch.object(
+        auth_module.DBManagerAdmin, "get_admin_by_session", return_value=_DisabledAdmin()
+    ):
         try:
-            auth_module.get_current_user(_NoCookieRequest(), _Credentials(), _FakeDBSession())
+            auth_module.get_current_user(request, None)
             raise AssertionError("ต้องปฏิเสธ แต่กลับผ่าน")
         except HTTPException as e:
             assert e.status_code == 403, f"ควรได้ 403 แต่ได้ {e.status_code}: {e.detail}"
@@ -1041,45 +1016,6 @@ def _():
     return "boolean 'maybe' / int 'ห้า' ถูกปฏิเสธ, string ว่างได้"
 
 
-@check("/sync ไม่เปลี่ยนอีเมล (actor ของ audit) ตามที่ client ส่งมา")
-def _():
-    import routes.api_administrator_v1 as admin_routes
-
-    captured = {}
-    with patch.object(admin_routes.DBManagerAdmin, "sync_administrator_profile",
-                      side_effect=lambda *a, **k: captured.update(k) or {"success": True}):
-        _admin_route("/sync", "POST").endpoint(
-            data={"email": "someone-else@example.com", "name": "ชื่อ"},
-            db=_FakeSession(), user=_AuditAdmin(),
-        )
-    assert captured.get("email") in (None, _AuditAdmin.email), f"อีเมลถูกเปลี่ยนเป็น {captured}"
-    assert captured.get("name") == "ชื่อ", captured
-    return "อีเมลไม่ถูกแก้, ชื่อยังอัปเดตได้"
-
-
-@check("token ของ admin ที่ไม่ถูกต้องไม่ส่งข้อความ exception ภายในออกไป")
-def _():
-    from fastapi import HTTPException
-
-    import middleware.auth as auth_module
-
-    class _Credentials:
-        credentials = "fake-token"
-
-    class _NoCookieRequest:
-        cookies: dict = {}
-
-    with patch.object(auth_module.auth, "verify_id_token",
-                      side_effect=ValueError("internal-secret-detail")):
-        try:
-            auth_module.get_current_user(_NoCookieRequest(), _Credentials(), None)
-            raise AssertionError("ต้องปฏิเสธ")
-        except HTTPException as e:
-            assert e.status_code == 401, e.status_code
-            assert "internal-secret-detail" not in str(e.detail), e.detail
-    return "ตอบ 401 โดยไม่แนบรายละเอียดภายใน"
-
-
 # ---------------------------------------------------------------------------
 # admin console: LINE Login + cookie session (docs/admin-line-login-spec.md)
 # ยิงผ่าน router จริง + SQLite ในหน่วยความจำ; patch แค่การคุยกับ LINE (code = sub ของคนที่ login)
@@ -1160,6 +1096,8 @@ def _():
         r = _admin_login(client, "U_NOBODY")
         assert r.status_code == 401, (r.status_code, r.text)
         assert "set-cookie" not in r.headers, "คนนอกรายชื่อต้องไม่ได้ cookie"
+        with Session(engine) as s:
+            assert len(s.exec(select(m.Administrator)).all()) == 3, "ห้ามสร้างแถว Administrator ให้คนนอก"
 
         r = _admin_login(client, "U_OFF")
         assert r.status_code == 403, (r.status_code, r.text)

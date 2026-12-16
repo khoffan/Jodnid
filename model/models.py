@@ -221,7 +221,7 @@ class Role(SQLModel, table=True):
 
 class Administrator(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
-    # uid = Firebase (กำลังเลิกใช้), line_user_id = LINE Login ของ admin — ระหว่างย้ายจึงว่างได้ทั้งคู่
+    # uid / phone = ของเดิมสมัย Firebase ไม่มีโค้ดใช้แล้ว (รอ migration ลบ — ขั้น 3b ใน admin-line-login-spec)
     uid: Optional[str] = Field(default=None, index=True, unique=True)
     line_user_id: Optional[str] = Field(default=None, index=True, unique=True)
     email: Optional[str] = Field(default=None, index=True, unique=True)

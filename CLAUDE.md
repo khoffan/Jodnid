@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|---|
 | root | Backend API | FastAPI, SQLModel, Alembic |
 | [web/dashboard/](web/dashboard/) | Web app / PWA ของผู้ใช้ (login ด้วย LINE Login) | Vite + React 19, Zustand |
-| [web/admin-jodnid/](web/admin-jodnid/) | Admin console (config, log, สถิติ, ผู้ใช้, หมวดหมู่) | Vite + React 19, Firebase Auth |
+| [web/admin-jodnid/](web/admin-jodnid/) | Admin console (config, log, สถิติ, ผู้ใช้, หมวดหมู่) | Vite + React 19, LINE Login |
 | [web/jodnid-landing/](web/jodnid-landing/) | Landing page | Next.js 16 App Router, TS |
 
 ---
@@ -59,7 +59,7 @@ npm run build && npm run lint
 
 ❌ **ห้าม**
 - ห้าม commit `.env`, `*.db`, `uploads/`, `venv/`, `node_modules/`, `dist/`, `.next/`
-- ห้าม log หรือ print ค่า `id_token`, `LINE_CHANNEL_SECRET`, `VAPID_PRIVATE_KEY`, `FIREBASE_ACCOUNT_KEY`, `TYPHOON_API_KEY`
+- ห้าม log หรือ print ค่า `id_token`, `LINE_CHANNEL_SECRET`, `VAPID_PRIVATE_KEY`, `LINE_CHANNEL_SECRET_ADMIN`, `TYPHOON_API_KEY`
 - ห้าม reformat ทั้งไฟล์ (โปรเจกต์ไม่มี prettier/ruff/black config — diff จะบวมจนรีวิวไม่ได้)
 - ห้ามเพิ่ม dependency, test framework, CI, Docker, หรือ formatter config ใหม่โดยไม่ได้ถูกขอ
 
@@ -206,13 +206,15 @@ npm run build && npm run lint
   LINE Login — หน้าเว็บไม่ถือ token เอง จึงต้อง deploy หน้าเว็บกับ API ให้อยู่ site เดียวกัน
   (PWA บน iOS ไม่แชร์ cookie กับ Safari ที่ LINE เด้งกลับไป → login ผ่าน `LoginHandoff`: แอปเริ่มคำขอ,
   Safari ยืนยันรหัส 4 หลัก, แอปแลก claim token เป็น session ของตัวเอง),
-  admin ใช้ Firebase ID token ที่ขอจาก `auth.currentUser.getIdToken()` ทุก request (ไม่เก็บเอง — Firebase
-  refresh ให้) และนับว่า login แล้วเมื่อ `/api/administrator/sync` ผ่านเท่านั้น (`verifyAdmin` ใน auth.store)
+  admin ใช้ LINE Login คนละ channel (`LINE_CHANNEL_ID_ADMIN`) → cookie `jodnid_admin_session` (HttpOnly,
+  7 วัน, `path=/api/administrator`) — สิทธิ์มาจากรายชื่อในตาราง `Administrator` เท่านั้น ตอนเปิดแอปถาม
+  `GET /api/administrator/me`; Vercel ของ admin ต้องตั้ง `VITE_API_BASE_URL` เป็นค่าว่าง (ไม่งั้น cookie
+  เป็น third-party แล้วทุก call หลัง login ได้ 401)
 
 ### ✅ ทำ
 
-- **เรียก API** → ผ่าน axios instance ใน `common/lib/api.js` ของแอปนั้นเสมอ (admin: interceptor แนบ bearer
-  token ให้, dashboard: `withCredentials` ส่ง cookie ให้)
+- **เรียก API** → ผ่าน axios instance ใน `common/lib/api.js` ของแอปนั้นเสมอ (ทั้งสองแอปใช้
+  `withCredentials` ส่ง cookie ให้)
 - **state ที่ข้าม component** → Zustand store ใน `features/<feature>/store/*.store.js`
 - **โครงไฟล์ใหม่** → `features/<feature>/{pages,components,store}/` และของใช้ร่วมไว้ `common/`
   (`components`, `guard`, `lib`, `config`)
@@ -262,8 +264,9 @@ npm run build && npm run lint
 - `TEST_MODE` คือสวิตช์ dev/prod ที่เปลี่ยนพฤติกรรมจริง: ใช้ LINE Login channel ตัวไหน (`_TEST`),
   cookie session ติด `Secure` ไหม, และรูปใบเสร็จเก็บลง `uploads/` ในเครื่อง หรืออัปขึ้น Cloudinary
 - Auth มี 3 ชุดแยกกัน: ผู้ใช้ทั่วไป ([middleware/line_auth.py](middleware/line_auth.py) — cookie session
-  จากตาราง `websession`, user id อยู่ที่ `sub`), Admin ([middleware/auth.py](middleware/auth.py) — Firebase token + uid ต้องมีในตาราง
-  `Administrator`), Cron ([routes/api_cron_v1.py](routes/api_cron_v1.py) — header `X-Cron-Token` เทียบกับ
+  จากตาราง `websession`, user id อยู่ที่ `sub`), Admin ([middleware/auth.py](middleware/auth.py) — cookie session
+  จากตาราง `adminsession` + `line_user_id` ต้องอยู่ในตาราง `Administrator` และ route เขียนข้อมูลต้องมี
+  `Origin` ตรง `ADMIN_URL`), Cron ([routes/api_cron_v1.py](routes/api_cron_v1.py) — header `X-Cron-Token` เทียบกับ
   `CRON_SECRET_TOKEN` ผูกเป็น router-level dependency)
 
 ---

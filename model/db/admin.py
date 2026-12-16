@@ -113,42 +113,6 @@ class DBManagerAdmin:
         session.commit()
         session.refresh(admin)
 
-    # administrator db menament
-    @staticmethod
-    def sync_administrator_profile(
-        session: Session,
-        uid: str,
-        email: str = None,
-        name: str = None,
-        phone: str = None,
-        profile: str = None,
-    ):
-        """
-        อัปเดตโปรไฟล์ของ admin ที่มีสิทธิ์อยู่แล้วให้ตรงกับข้อมูลจาก Firebase
-
-        ⚠️ ห้ามสร้างแถวใหม่ที่นี่เด็ดขาด ถ้าสร้างได้ ใครก็ตามที่สมัคร Firebase account เอง
-        (API key อยู่ใน bundle ฝั่ง client) จะยกระดับตัวเองเป็น admin ได้ทันที
-        การเพิ่ม admin ต้องทำผ่าน `python scripts/seed_admin.py` เท่านั้น
-        """
-        admin = session.exec(select(Administrator).where(Administrator.uid == uid)).first()
-        if not admin:
-            return {"success": False, "message": "Administrator not found"}
-
-        if email:
-            admin.email = email
-        if name:
-            admin.name = name
-        if phone:
-            admin.phone = phone
-        if profile:
-            admin.profile = profile
-        admin.updated_at = datetime.utcnow()
-
-        session.add(admin)
-        session.commit()
-        session.refresh(admin)
-        return {"success": True, "data": admin.dict()}
-
     @staticmethod
     def create_system_config(
         session: Session, name: str, key: str, value: str, value_type: str, description: str

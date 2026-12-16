@@ -12,6 +12,17 @@
 
 ---
 
+## 2026-12-16 (+07) — ลบโค้ด Firebase ออก (ขั้น 3a)
+
+- `get_current_user` ของ admin เหลือแค่ cookie session, ลบ `POST /sync` + `sync_administrator_profile`,
+  `seed_admin.py` ใช้ `--line-user-id` อย่างเดียว, ลบ `firebase-admin` และ `FIREBASE_ACCOUNT_KEY` ออกจาก Settings
+- คอลัมน์ `uid`/`phone` และ Firebase project ยังอยู่ (ขั้น 3b)
+- `python scripts/verify_pipeline.py` → **ผ่าน 55/55** — ลบ 3 หัวข้อที่ทดสอบทาง Firebase
+  (sync ไม่สร้าง admin, /sync ไม่เปลี่ยนอีเมล, token Firebase ไม่รั่วข้อความ); ย้ายการตรวจ
+  "ห้ามสร้างแถว Administrator ให้คนนอกรายชื่อ" ไปไว้ในหัวข้อ LINE login; หัวข้อ admin ถูกปิดใช้งานเปลี่ยนเป็นทาง cookie
+- import `index` และ `seed_admin.py --help` โดยบล็อก import ชื่อ `firebase*` → ผ่าน (ไม่มีโค้ดไหนดึง Firebase แล้ว)
+- admin-jodnid lint + build ผ่าน
+
 ## 2026-12-16 (+07) — ขออีเมลจาก LINE Login (dashboard + admin)
 
 - scope เป็น `profile openid email` ทั้งสองแอป (channel ได้สิทธิ์ OC_EMAIL แล้ว)

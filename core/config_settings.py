@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     LINE_CHANNEL_SECRET_TEST: Optional[str] = None
     LINE_CHANNEL_ID: Optional[str] = None
     LINE_CHANNEL_SECRET: Optional[str] = None
+    # LINE Login channel ของ admin console (แยกจากของผู้ใช้) — ไม่ตั้ง = POST /api/administrator/auth/line ตอบ 503
+    LINE_CHANNEL_ID_ADMIN: Optional[str] = None
+    LINE_CHANNEL_SECRET_ADMIN: Optional[str] = None
     FRONTEND_URL: str
     LINE_REDIRECT_URI: str
     ADMIN_URL: str

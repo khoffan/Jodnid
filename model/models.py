@@ -221,8 +221,10 @@ class Role(SQLModel, table=True):
 
 class Administrator(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
-    uid: str = Field(index=True, unique=True)
-    email: str = Field(index=True, unique=True)
+    # uid = Firebase (กำลังเลิกใช้), line_user_id = LINE Login ของ admin — ระหว่างย้ายจึงว่างได้ทั้งคู่
+    uid: Optional[str] = Field(default=None, index=True, unique=True)
+    line_user_id: Optional[str] = Field(default=None, index=True, unique=True)
+    email: Optional[str] = Field(default=None, index=True, unique=True)
     name: Optional[str] = Field(default=None)
     phone: Optional[str] = Field(default=None)
     profile: Optional[str] = Field(default=None)
@@ -238,6 +240,14 @@ class Administrator(SQLModel, table=True):
         """ชื่อ role จากตาราง Role — ที่ require_role / audit_log อ่าน
         (ต้องโหลด role_data มาก่อนปิด session ดู get_current_user)"""
         return self.role_data.name if self.role_data else None
+
+
+# --- session ของ admin console (cookie jodnid_admin_session) แยกจาก WebSession ของผู้ใช้ เก็บแค่ hash ---
+class AdminSession(SQLModel, table=True):
+    token_hash: str = Field(primary_key=True)
+    admin_id: str = Field(foreign_key="administrator.id", index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
 
 
 # --- Database Connection ---

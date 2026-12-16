@@ -19,6 +19,14 @@
     python scripts/seed_admin.py --email admin@example.com --deactivate
     python scripts/seed_admin.py --list
 
+LINE Login (แทน Firebase — ดู docs/admin-line-login-spec.md) ใช้ --line-user-id
+หา id ได้ที่ LINE Developers Console → channel ของ admin → Basic settings → "Your user ID"
+ใส่ --email / --uid ของแถวเดิมด้วย = ผูก LINE เข้ากับ admin คนเดิม ไม่ใส่ = หา/สร้างจาก line_user_id
+
+    python scripts/seed_admin.py --email admin@example.com --line-user-id Uxxxxxxxx
+    python scripts/seed_admin.py --line-user-id Uxxxxxxxx --name "ชื่อ" --role viewer
+    python scripts/seed_admin.py --line-user-id Uxxxxxxxx --deactivate
+
 ถ้ามี UID อยู่แล้ว (เช่น สร้างผ่านคอนโซล Firebase) ใช้ --uid แทนได้ จะไม่แตะ Firebase
 
     python scripts/seed_admin.py --uid <firebase-uid> --email admin@example.com
@@ -75,10 +83,13 @@ def list_admins(session: Session) -> None:
         return
 
     print(f"ผู้ดูแลระบบทั้งหมด {len(admins)} คน\n")
-    print(f"  {'สถานะ':<8} {'role':<8} {'email':<32} uid")
+    print(f"  {'สถานะ':<8} {'role':<8} {'email':<32} {'line_user_id':<34} uid")
     for admin in admins:
         status = "ใช้งาน" if admin.is_active else "ปิดอยู่"
-        print(f"  {status:<8} {admin.role or '-':<8} {admin.email:<32} {admin.uid}")
+        print(
+            f"  {status:<8} {admin.role or '-':<8} {admin.email or '-':<32} "
+            f"{admin.line_user_id or '-':<34} {admin.uid or '-'}"
+        )
 
 
 def prompt_password() -> str | None:
@@ -177,13 +188,58 @@ def upsert_admin(session: Session, args: argparse.Namespace) -> int:
     return 0
 
 
+def upsert_line_admin(session: Session, args: argparse.Namespace) -> int:
+    """admin ที่ login ด้วย LINE — ไม่แตะ Firebase"""
+    admin = session.exec(
+        select(Administrator).where(Administrator.line_user_id == args.line_user_id)
+    ).first()
+    if not admin and (args.email or args.uid):
+        # ผูก LINE เข้ากับแถว admin เดิม (ช่วงย้ายจาก Firebase)
+        where = Administrator.uid == args.uid if args.uid else Administrator.email == args.email
+        admin = session.exec(select(Administrator).where(where)).first()
+        if admin and admin.line_user_id and admin.line_user_id != args.line_user_id:
+            print(f"แถวนี้ผูกกับ LINE อื่นอยู่แล้ว ({admin.line_user_id}) — ไม่เปลี่ยนให้")
+            return 1
+
+    if args.deactivate or args.activate:
+        if not admin:
+            print(f"ไม่พบผู้ดูแลระบบ line_user_id: {args.line_user_id}")
+            return 1
+        admin.is_active = bool(args.activate)
+        session.add(admin)
+        session.commit()
+        print(f"{'เปิด' if admin.is_active else 'ปิด'}การใช้งาน {args.line_user_id} แล้ว")
+        return 0
+
+    created = admin is None
+    if created:
+        admin = Administrator(line_user_id=args.line_user_id)
+    admin.line_user_id = args.line_user_id
+    if args.email:
+        admin.email = args.email
+    if args.name:
+        admin.name = args.name
+    if args.role or admin.role_id is None:
+        admin.role_id = get_or_create_role(session, args.role or ROLE_ADMIN).id
+    session.add(admin)
+    session.commit()
+    session.refresh(admin)
+    label = admin.email or admin.name or admin.line_user_id
+    print(f"{'สร้าง' if created else 'อัปเดต'}ผู้ดูแลระบบแล้ว: {label} (role={admin.role})")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="จัดการผู้ดูแลระบบของ JodNid")
     parser.add_argument(
         "--uid",
         help="Firebase UID ที่มีอยู่แล้ว (ไม่ระบุก็ได้ ถ้าใส่ --email จะหา/สร้างใน Firebase ให้)",
     )
-    parser.add_argument("--email", help="อีเมล (จำเป็นตอนสร้างใหม่)")
+    parser.add_argument(
+        "--line-user-id",
+        help="LINE user id ของ admin (ใช้ LINE Login แทน Firebase; ไม่แตะ Firebase)",
+    )
+    parser.add_argument("--email", help="อีเมล (จำเป็นตอนสร้างใหม่แบบ Firebase)")
     parser.add_argument("--name", help="ชื่อที่แสดง")
     parser.add_argument(
         "--role",
@@ -208,6 +264,12 @@ def main() -> int:
         if args.list:
             list_admins(session)
             return 0
+
+        if args.line_user_id:
+            if args.reset_password:
+                print("--reset-password ใช้กับบัญชี Firebase เท่านั้น")
+                return 1
+            return upsert_line_admin(session, args)
 
         if not args.uid and not args.email:
             parser.print_help()

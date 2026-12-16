@@ -9,38 +9,40 @@ from model.models import get_session
 SESSION_COOKIE = "jodnid_session"
 
 
-# ฟังก์ชันสำหรับแลก Code เป็น Token
-def exchange_code_for_tokens(code: str, is_test_mode: bool) -> dict:
+LINE_TIMEOUT_SECONDS = 10
+LINE_UNREACHABLE = "เชื่อมต่อ LINE ไม่ได้ กรุณาลองใหม่อีกครั้ง"
+
+
+# แลก code เป็น token — ผู้เรียกเลือก channel เอง (dashboard / admin console ใช้คนละ channel)
+def exchange_code_for_tokens(
+    code: str, channel_id: str, channel_secret: str, redirect_uri: str
+) -> dict:
     token_url = "https://api.line.me/oauth2/v2.1/token"
-
-    channel_id = settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
-    channel_secret = (
-        settings.LINE_CHANNEL_SECRET_TEST if is_test_mode else settings.LINE_CHANNEL_SECRET
-    )
-
-    # ⚠️ ตรวจสอบว่าใน settings มี redirect_uri หรือไม่ (ต้องตรงกับ LINE Developer)
-    redirect_uri = settings.LINE_REDIRECT_URI
-
     payload = {
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": redirect_uri,
+        "redirect_uri": redirect_uri,  # ต้องตรงกับ Callback URL ที่ตั้งใน LINE Developers
         "client_id": channel_id,
         "client_secret": channel_secret,
     }
 
-    with httpx.Client() as client:
-        response = client.post(
-            token_url, data=payload, headers={"Content-Type": "application/x-www-form-urlencoded"}
+    try:
+        with httpx.Client(timeout=LINE_TIMEOUT_SECONDS) as client:
+            response = client.post(
+                token_url,
+                data=payload,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=LINE_UNREACHABLE)
+
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to exchange code with LINE: {response.text}",
         )
 
-        if response.status_code != 200:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Failed to exchange code with LINE: {response.text}",
-            )
-
-        return response.json()
+    return response.json()
 
 
 # ฟังก์ชันสำหรับตรวจสอบ ID Token กับ LINE
@@ -49,15 +51,18 @@ def verify_id_token_with_line(id_token: str, channel_id: str) -> dict:
     payload = {"id_token": id_token, "client_id": channel_id}
     headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
-    with httpx.Client() as client:
-        response = client.post(LINE_VERIFY_URL, data=payload, headers=headers)
+    try:
+        with httpx.Client(timeout=LINE_TIMEOUT_SECONDS) as client:
+            response = client.post(LINE_VERIFY_URL, data=payload, headers=headers)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=LINE_UNREACHABLE)
 
-        if response.status_code != 200:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired ID token"
-            )
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired ID token"
+        )
 
-        return response.json()
+    return response.json()
 
 
 def ensure_same_user(user: dict, claimed_user_id: str | None = None) -> str:

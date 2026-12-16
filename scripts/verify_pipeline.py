@@ -10,6 +10,7 @@
 import io
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -397,6 +398,14 @@ def _walk_dependants(dependant):
         yield from _walk_dependants(sub)
 
 
+# route ของ admin ที่ตั้งใจให้เรียกได้โดยไม่มี session: login (ตัดสินสิทธิ์จากรายชื่อเอง),
+# logout (session หมดอายุ / ถูกปิดใช้งานก็ต้องออกได้) — ทั้งคู่ยังผ่าน require_admin_origin ของ router
+_ADMIN_PUBLIC_ROUTES = {
+    "POST /api/administrator/auth/line",
+    "POST /api/administrator/logout",
+}
+
+
 @check("ทุก route ของ admin ต้องผ่าน get_current_user")
 def _():
     from middleware.auth import get_current_user
@@ -404,9 +413,10 @@ def _():
     unprotected = []
     routes = _admin_routes()
     for route in routes:
+        key = f"{next(iter(route.methods))} {route.path}"
         guarded = any(d.call is get_current_user for d in _walk_dependants(route.dependant))
-        if not guarded:
-            unprotected.append(f"{next(iter(route.methods))} {route.path}")
+        if not guarded and key not in _ADMIN_PUBLIC_ROUTES:
+            unprotected.append(key)
 
     assert not unprotected, f"route ที่ไม่มีการตรวจสิทธิ์: {', '.join(unprotected)}"
     return f"ป้องกันครบ {len(routes)} route"
@@ -477,7 +487,9 @@ def _():
             missing.append(f"{next(iter(route.methods))} {route.path}")
 
     # /sync เป็นการอัปเดตโปรไฟล์ตัวเอง ไม่ใช่การแก้ข้อมูลระบบ จึงยกเว้นได้
-    missing = [item for item in missing if not item.endswith("/sync")]
+    missing = [
+        item for item in missing if not item.endswith("/sync") and item not in _ADMIN_PUBLIC_ROUTES
+    ]
     assert not missing, f"route ที่เขียนข้อมูลแต่ไม่เช็คบทบาท: {', '.join(missing)}"
     return f"ตรวจ {checked} route ที่เขียนข้อมูล"
 
@@ -519,6 +531,7 @@ def _():
     captured: list = []
 
     class _Admin:
+        id = "admin-1"
         uid = "uid-1"
         email = "admin@example.com"
         role = "admin"
@@ -584,7 +597,11 @@ def _():
     class _Credentials:
         credentials = "fake-token"
 
+    class _NoCookieRequest:
+        cookies: dict = {}
+
     class _DisabledAdmin:
+        id = "admin-1"
         uid = "uid-1"
         is_active = False
 
@@ -594,7 +611,7 @@ def _():
 
     with patch.object(auth_module.auth, "verify_id_token", return_value={"uid": "uid-1"}):
         try:
-            auth_module.get_current_user(_Credentials(), _FakeDBSession())
+            auth_module.get_current_user(_NoCookieRequest(), _Credentials(), _FakeDBSession())
             raise AssertionError("ต้องปฏิเสธ แต่กลับผ่าน")
         except HTTPException as e:
             assert e.status_code == 403, f"ควรได้ 403 แต่ได้ {e.status_code}: {e.detail}"
@@ -612,6 +629,7 @@ def _():
     )
 
     class _Admin:
+        id = "admin-1"
         uid = "uid-1"
         email = "admin@example.com"
         role = "admin"
@@ -943,6 +961,7 @@ def _():
 
 
 class _AuditAdmin:
+    id = "admin-1"
     uid = "uid-1"
     email = "admin@example.com"
     role = "admin"
@@ -1047,15 +1066,191 @@ def _():
     class _Credentials:
         credentials = "fake-token"
 
+    class _NoCookieRequest:
+        cookies: dict = {}
+
     with patch.object(auth_module.auth, "verify_id_token",
                       side_effect=ValueError("internal-secret-detail")):
         try:
-            auth_module.get_current_user(_Credentials(), None)
+            auth_module.get_current_user(_NoCookieRequest(), _Credentials(), None)
             raise AssertionError("ต้องปฏิเสธ")
         except HTTPException as e:
             assert e.status_code == 401, e.status_code
             assert "internal-secret-detail" not in str(e.detail), e.detail
     return "ตอบ 401 โดยไม่แนบรายละเอียดภายใน"
+
+
+# ---------------------------------------------------------------------------
+# admin console: LINE Login + cookie session (docs/admin-line-login-spec.md)
+# ยิงผ่าน router จริง + SQLite ในหน่วยความจำ; patch แค่การคุยกับ LINE (code = sub ของคนที่ login)
+# ---------------------------------------------------------------------------
+
+_ADMIN_ORIGIN = "https://admin.test"
+
+
+@contextmanager
+def _admin_auth_app():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import Session, SQLModel, create_engine
+
+    import model.models as m
+    import routes.api_administrator_v1 as admin_routes
+    from core.config_settings import settings as _settings
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        role = m.Role(name="admin", permissions=[])
+        s.add(role)
+        s.commit()
+        s.add(m.Administrator(id="a-on", line_user_id="U_ON", role_id=role.id))
+        s.add(m.Administrator(id="a-off", line_user_id="U_OFF", role_id=role.id, is_active=False))
+        s.commit()
+
+    def _session():
+        with Session(engine) as s:
+            yield s
+
+    api = admin_routes.AdministratorAPIs(logger=_FakeLogger())
+    api.setup_router()
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[m.get_session] = _session
+
+    with patch.object(_settings, "ADMIN_URL", _ADMIN_ORIGIN + "/"), patch.object(
+        _settings, "LINE_CHANNEL_ID_ADMIN", "cid"
+    ), patch.object(_settings, "LINE_CHANNEL_SECRET_ADMIN", "secret"), patch.object(
+        admin_routes, "exchange_code_for_tokens", lambda code, *a: {"id_token": code}
+    ), patch.object(
+        admin_routes, "verify_id_token_with_line", lambda tok, cid: {"sub": tok, "name": "N"}
+    ):
+        yield TestClient(app, base_url=_ADMIN_ORIGIN), engine
+
+
+def _admin_call(client, method, path, cookie=None, origin=_ADMIN_ORIGIN, **kw):
+    """ยิงแบบคุม cookie เอง (ไม่ใช้ cookie jar ของ client)"""
+    client.cookies.clear()
+    headers = {}
+    if origin:
+        headers["Origin"] = origin
+    if cookie:
+        headers["Cookie"] = cookie
+    return client.request(method, f"/api/administrator{path}", headers=headers, **kw)
+
+
+def _admin_login(client, sub):
+    return _admin_call(client, "POST", "/auth/line", json={"code": sub})
+
+
+@check("admin LINE login: นอกรายชื่อ/ถูกปิด ไม่ได้ cookie, ผ่านแล้วได้ cookie HttpOnly และ DB เก็บแค่ hash")
+def _():
+    from sqlmodel import Session, select
+
+    import model.models as m
+    from middleware.auth import ADMIN_SESSION_COOKIE
+
+    with _admin_auth_app() as (client, engine):
+        r = _admin_login(client, "U_NOBODY")
+        assert r.status_code == 401, (r.status_code, r.text)
+        assert "set-cookie" not in r.headers, "คนนอกรายชื่อต้องไม่ได้ cookie"
+
+        r = _admin_login(client, "U_OFF")
+        assert r.status_code == 403, (r.status_code, r.text)
+        assert "set-cookie" not in r.headers, "admin ที่ถูกปิดต้องไม่ได้ cookie"
+        with Session(engine) as s:
+            assert not s.exec(select(m.AdminSession)).all(), "ไม่ผ่านแล้วต้องไม่มี session ใน DB"
+
+        r = _admin_login(client, "U_ON")
+        assert r.status_code == 200, (r.status_code, r.text)
+        assert r.json()["data"]["role"] == "admin", r.json()
+        cookie = r.headers["set-cookie"].lower()
+        for part in ("httponly", "samesite=lax", "path=/api/administrator", "max-age=604800"):
+            assert part in cookie, f"cookie ขาด {part}: {cookie}"
+        token = r.cookies.get(ADMIN_SESSION_COOKIE)
+        with Session(engine) as s:
+            rows = s.exec(select(m.AdminSession)).all()
+        assert len(rows) == 1 and rows[0].token_hash != token, "DB ต้องเก็บ hash ไม่ใช่ token จริง"
+    return "นอกรายชื่อ 401 / ถูกปิด 403 (ไม่มี cookie) / ผ่าน = cookie 7 วัน + hash ใน DB"
+
+
+@check("admin session: ปลอม/หมดอายุ/logout แล้ว = 401, ปิดใช้งานกลางทาง = 403, cookie สองระบบใช้ข้ามกันไม่ได้")
+def _():
+    from datetime import datetime, timedelta
+
+    from fastapi import HTTPException
+    from sqlmodel import Session, select
+
+    import model.models as m
+    import middleware.line_auth as user_auth
+    from middleware.auth import ADMIN_SESSION_COOKIE, DISABLED_DETAIL
+    from middleware.line_auth import SESSION_COOKIE
+
+    with _admin_auth_app() as (client, engine):
+        token = _admin_login(client, "U_ON").cookies.get(ADMIN_SESSION_COOKIE)
+        good = f"{ADMIN_SESSION_COOKIE}={token}"
+        r = _admin_call(client, "GET", "/me", cookie=good)
+        assert r.status_code == 200, f"cookie ที่ถูกต้องต้องผ่าน: {r.status_code} {r.text}"
+
+        r = _admin_call(client, "GET", "/me", cookie=f"{ADMIN_SESSION_COOKIE}=forged")
+        assert r.status_code == 401, "cookie ปลอมต้องได้ 401"
+        # cookie ของ dashboard (คนละชื่อ) ใช้กับ route ของ admin ไม่ได้
+        r = _admin_call(client, "GET", "/me", cookie=f"{SESSION_COOKIE}={token}")
+        assert r.status_code == 401, "cookie ชื่อ jodnid_session ต้องใช้กับ admin ไม่ได้"
+        # และ cookie ของ admin ใช้กับ route ผู้ใช้ไม่ได้
+        try:
+            user_auth.get_current_user(
+                type("R", (), {"cookies": {ADMIN_SESSION_COOKIE: token}})(), None
+            )
+            raise AssertionError("cookie ของ admin ต้องใช้กับ route ผู้ใช้ไม่ได้")
+        except HTTPException as e:
+            assert e.status_code == 401, e.status_code
+
+        with Session(engine) as s:
+            admin = s.get(m.Administrator, "a-on")
+            admin.is_active = False
+            s.add(admin)
+            s.commit()
+        r = _admin_call(client, "GET", "/me", cookie=good)
+        assert r.status_code == 403 and r.json()["detail"] == DISABLED_DETAIL, r.text
+        with Session(engine) as s:
+            admin = s.get(m.Administrator, "a-on")
+            admin.is_active = True
+            s.add(admin)
+            row = s.exec(select(m.AdminSession)).first()
+            row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            s.add(row)
+            s.commit()
+        assert _admin_call(client, "GET", "/me", cookie=good).status_code == 401, "หมดอายุ = 401"
+
+        token = _admin_login(client, "U_ON").cookies.get(ADMIN_SESSION_COOKIE)
+        good = f"{ADMIN_SESSION_COOKIE}={token}"
+        r = _admin_call(client, "POST", "/logout", cookie=good)
+        assert r.status_code == 200, f"logout: {r.status_code} {r.text}"
+        assert "path=/api/administrator" in r.headers.get("set-cookie", "").lower(), r.headers
+        assert _admin_call(client, "GET", "/me", cookie=good).status_code == 401, "logout แล้ว = 401"
+    return "ปลอม/หมดอายุ/logout 401, ปิดใช้งาน 403, cookie ข้ามระบบไม่ได้"
+
+
+@check("admin route ที่เขียนข้อมูลต้องมี Origin ของ admin console (กัน CSRF)")
+def _():
+    from middleware.auth import ADMIN_SESSION_COOKIE
+
+    with _admin_auth_app() as (client, _engine):
+        token = _admin_login(client, "U_ON").cookies.get(ADMIN_SESSION_COOKIE)
+        good = f"{ADMIN_SESSION_COOKIE}={token}"
+        body = {"json": {"key": "is_ocr_active", "value": "true"}}
+        for origin in ("https://evil.example", None):
+            r = _admin_call(client, "PATCH", "/config/toggle", cookie=good, origin=origin, **body)
+            assert r.status_code == 403, f"Origin={origin} ต้องได้ 403 แต่ได้ {r.status_code}"
+            r = _admin_call(client, "POST", "/auth/line", origin=origin, json={"code": "U_ON"})
+            assert r.status_code == 403 and "set-cookie" not in r.headers, "login ต้องเช็ค Origin"
+        r = _admin_call(client, "GET", "/me", cookie=good, origin=None)
+        assert r.status_code == 200, "GET ไม่ต้องมี Origin"
+    return "Origin ผิด/ไม่มี = 403 ทั้ง PATCH และ login, GET ผ่าน"
 
 
 @check("import ของเว็บทุกตัวสะกดตัวพิมพ์ตรงกับชื่อไฟล์จริง (build บน Linux/Vercel)")
@@ -1710,6 +1905,8 @@ def _():
         mapper.class_.__name__
         for mapper in SQLModel._sa_registry.mappers
         if {"user_id", "line_user_id"} & set(mapper.columns.keys())
+        # line_user_id ของ admin = LINE ของผู้ดูแล ไม่ผูกกับตาราง Users
+        and mapper.class_.__name__ != "Administrator"
     ]
     missing = [name for name in owned if name not in src]
     assert not missing, f"ตารางที่มี user_id แต่ไม่ถูกลบตอนลบบัญชี: {missing}"

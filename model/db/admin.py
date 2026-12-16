@@ -1,13 +1,18 @@
 """ข้อมูลสำหรับ Admin console และ System configuration"""
 
 import json
-from datetime import datetime
+import secrets
+from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, desc, select
 
 from core.config_settings import settings
-from model.models import Administrator, SystemConfiguration
+from model.db.users import _hash_token
+from model.models import AdminSession, Administrator, SystemConfiguration
+
+ADMIN_SESSION_DAYS = 7
 
 
 CONFIG_VALUE_TYPES = ("string", "boolean", "int", "json")
@@ -37,6 +42,65 @@ def validate_config_value(value: str | None, value_type: str) -> str | None:
 
 
 class DBManagerAdmin:
+    # --- LINE Login ของ admin + session (cookie jodnid_admin_session) ---
+    @staticmethod
+    def get_admin_by_line_user_id(session: Session, line_user_id: str) -> Administrator | None:
+        return session.exec(
+            select(Administrator)
+            .where(Administrator.line_user_id == line_user_id)
+            .options(selectinload(Administrator.role_data))
+        ).first()
+
+    @staticmethod
+    def create_admin_session(session: Session, admin_id: str) -> str:
+        """คืน token ตัวจริง (ไปอยู่ใน cookie) — DB เก็บแค่ hash"""
+        token = secrets.token_urlsafe(32)
+        session.add(
+            AdminSession(
+                token_hash=_hash_token(token),
+                admin_id=admin_id,
+                expires_at=datetime.utcnow() + timedelta(days=ADMIN_SESSION_DAYS),
+            )
+        )
+        session.commit()
+        return token
+
+    @staticmethod
+    def get_admin_by_session(session: Session, token: str) -> Administrator | None:
+        row = session.get(AdminSession, _hash_token(token))
+        if not row:
+            return None
+        if row.expires_at < datetime.utcnow():
+            session.delete(row)
+            session.commit()
+            return None
+        return session.exec(
+            select(Administrator)
+            .where(Administrator.id == row.admin_id)
+            .options(selectinload(Administrator.role_data))
+        ).first()
+
+    @staticmethod
+    def delete_admin_session(session: Session, token: str) -> None:
+        row = session.get(AdminSession, _hash_token(token))
+        if row:
+            session.delete(row)
+            session.commit()
+
+    @staticmethod
+    def update_admin_line_profile(
+        session: Session, admin: Administrator, name: str | None, picture: str | None
+    ) -> None:
+        """ชื่อ/รูปจาก LINE ทุกครั้งที่ login — แก้แถวเดิมเท่านั้น ไม่สร้างใหม่ (ดู seed_admin.py)"""
+        if name:
+            admin.name = name
+        if picture:
+            admin.profile = picture
+        admin.updated_at = datetime.utcnow()
+        session.add(admin)
+        session.commit()
+        session.refresh(admin)
+
     # administrator db menament
     @staticmethod
     def sync_administrator_profile(

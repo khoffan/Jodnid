@@ -185,17 +185,20 @@ class LiffApi:
         ):
             # LINE Login (web): แลก code → id_token → ตรวจกับ LINE → ออก session cookie ของเราเอง
             is_test_mode = settings.TEST_MODE
+            channel_id = settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
+            channel_secret = (
+                settings.LINE_CHANNEL_SECRET_TEST if is_test_mode else settings.LINE_CHANNEL_SECRET
+            )
             try:
-                token = exchange_code_for_tokens(req.code, is_test_mode)
+                token = exchange_code_for_tokens(
+                    req.code, channel_id, channel_secret, settings.LINE_REDIRECT_URI
+                )
                 id_token = token.get("id_token")
                 if not id_token:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="ID token not found in the response from LINE",
                     )
-                channel_id = (
-                    settings.LINE_CHANNEL_ID_TEST if is_test_mode else settings.LINE_CHANNEL_ID
-                )
                 user_payload = verify_id_token_with_line(id_token, channel_id)
             except HTTPException as e:
                 # ห้ามใส่ code / id_token ลง log — detail มีแค่ข้อความ error ที่ LINE ตอบกลับมา

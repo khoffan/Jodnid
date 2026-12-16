@@ -12,6 +12,18 @@
 
 ---
 
+## 2026-12-16 (+07) — admin LINE Login ขั้น 1: backend รับทั้ง cookie session และ Firebase
+
+- ตาม [admin-line-login-spec.md](admin-line-login-spec.md) ขั้น 1: `POST /api/administrator/auth/line`, `GET /me`,
+  `POST /logout`, ตาราง `adminsession`, `Administrator.line_user_id`, `require_admin_origin` ระดับ router,
+  `seed_admin.py --line-user-id`
+- `python scripts/verify_pipeline.py` → **ผ่าน 58/58** หัวข้อใหม่ 3 ข้อ (ยิงผ่าน router จริง + SQLite ในหน่วยความจำ,
+  patch แค่การคุยกับ LINE): นอกรายชื่อ 401 / ถูกปิด 403 ไม่มี `Set-Cookie`; cookie ปลอม/หมดอายุ/logout 401,
+  ปิดใช้งานกลางทาง 403, cookie ของ dashboard กับ admin ใช้ข้ามกันไม่ได้; Origin ผิด/ไม่มี 403 ทั้ง PATCH และ login
+- `alembic upgrade head` → `downgrade -1` → `upgrade head` บน DB ในเครื่อง ผ่านทั้งสองทาง
+- `seed_admin.py --email ... --line-user-id U_TEST_FAKE` ผูกกับแถวเดิมได้, ใส่ id อื่นซ้ำ → ปฏิเสธ (คืนค่าแล้ว)
+- ยังไม่ได้ลอง login ด้วย LINE จริง — รอขั้น 2 บน production
+
 ## 2026-12-15 (+07) — เตือนสลิปซ้ำในหน้าตรวจผลสแกน
 
 - ที่มา: 1 ธ.ค. สลิปเดียวกันถูกบันทึกด่วนลง "อื่นๆ" 2 รอบ แล้วลบตรงใน DB → `current_spent` ค้าง 3,151.72

@@ -1,11 +1,22 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlmodel import Session
+
+from core.config_settings import settings
 
 from helper.logger import JodNidLogger
 from helper.utils import Utilities
-from middleware.auth import ROLE_ADMIN, get_current_user, require_role
+from middleware.auth import (
+    ADMIN_COOKIE_PATH,
+    ADMIN_SESSION_COOKIE,
+    ROLE_ADMIN,
+    ensure_admin_active,
+    get_current_user,
+    require_admin_origin,
+    require_role,
+)
+from middleware.line_auth import exchange_code_for_tokens, verify_id_token_with_line
 from model.db import (
     DBManagerAdmin,
     DBManagerBudget,
@@ -13,7 +24,9 @@ from model.db import (
     DBManagerMonitoring,
     DBManagerUsers,
 )
+from model.db.admin import ADMIN_SESSION_DAYS
 from model.models import Administrator, get_session
+from routes.api_liff_v1 import LineLoginRequest
 
 
 def audit_log(logger: JodNidLogger, user: Administrator, action: str, detail: dict = None):
@@ -23,12 +36,27 @@ def audit_log(logger: JodNidLogger, user: Administrator, action: str, detail: di
     ใช้ตารางเดิมที่มี `payload` เป็น JSON column อยู่แล้ว จึงไม่ต้องทำ migration
     ดูย้อนหลังได้จากหน้า Logs โดยกรอง module = admin_audit
     """
+    # admin ที่ login ด้วย LINE อาจไม่มีอีเมล
+    actor = user.email or user.name or user.line_user_id
     logger.info(
         module="admin_audit",
-        message=f"{user.email} -> {action}",
-        user_id=user.uid,
-        payload={"action": action, "actor": user.email, "role": user.role, **(detail or {})},
+        message=f"{actor} -> {action}",
+        user_id=user.id,
+        payload={"action": action, "actor": actor, "role": user.role, **(detail or {})},
     )
+
+
+def admin_profile(admin: Administrator) -> dict:
+    """ข้อมูล admin ที่ส่งให้หน้า console — ใส่ role (property) ด้วย เพราะ .dict() ไม่มี"""
+    return {
+        "id": admin.id,
+        "name": admin.name,
+        "email": admin.email,
+        "profile": admin.profile,
+        "line_user_id": admin.line_user_id,
+        "is_active": admin.is_active,
+        "role": admin.role,
+    }
 
 
 def _succeeded(result: object) -> bool:
@@ -39,11 +67,93 @@ def _succeeded(result: object) -> bool:
 class AdministratorAPIs:
     def __init__(self, logger: JodNidLogger):
         self.logger = logger
-        self.router = APIRouter(prefix="/api/administrator", tags=["administrator"])
+        self.router = APIRouter(
+            prefix="/api/administrator",
+            tags=["administrator"],
+            dependencies=[Depends(require_admin_origin)],
+        )
 
     def setup_router(self):
         router = self.router
         logger = self.logger
+
+        # --- LINE Login ของ admin: ตัวตนจาก LINE, สิทธิ์จากตาราง Administrator เท่านั้น ---
+        @router.post("/auth/line")
+        def login_with_line(
+            req: LineLoginRequest, response: Response, db: Session = Depends(get_session)
+        ):
+            if not settings.LINE_CHANNEL_ID_ADMIN or not settings.LINE_CHANNEL_SECRET_ADMIN:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="ยังไม่ได้ตั้งค่า LINE Login ของ admin",
+                )
+            try:
+                token = exchange_code_for_tokens(
+                    req.code,
+                    settings.LINE_CHANNEL_ID_ADMIN,
+                    settings.LINE_CHANNEL_SECRET_ADMIN,
+                    f"{settings.ADMIN_URL.rstrip('/')}/login/callback",
+                )
+                id_token = token.get("id_token")
+                if not id_token:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="ไม่ได้รับ ID token จาก LINE",
+                    )
+                payload = verify_id_token_with_line(id_token, settings.LINE_CHANNEL_ID_ADMIN)
+            except HTTPException as e:
+                # ห้ามใส่ code / id_token ลง log
+                logger.info(
+                    module="admin_auth",
+                    message=f"LINE login failed ({e.status_code}): {e.detail}"[:500],
+                )
+                raise
+
+            line_user_id = payload.get("sub")
+            admin = (
+                DBManagerAdmin.get_admin_by_line_user_id(db, line_user_id) if line_user_id else None
+            )
+            if not admin:
+                # LINE ยืนยันตัวตนผ่าน แต่ไม่อยู่ในรายชื่อ — เก็บไว้ดูความพยายามเข้า console
+                logger.info(
+                    module="admin_auth",
+                    message="LINE user นี้ไม่ใช่ admin",
+                    user_id=line_user_id,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="บัญชี LINE นี้ไม่มีสิทธิ์เข้าใช้งาน console",
+                )
+            ensure_admin_active(admin)
+
+            DBManagerAdmin.update_admin_line_profile(
+                db, admin, payload.get("name"), payload.get("picture")
+            )
+            session_token = DBManagerAdmin.create_admin_session(db, admin.id)
+            response.set_cookie(
+                ADMIN_SESSION_COOKIE,
+                session_token,
+                max_age=ADMIN_SESSION_DAYS * 24 * 3600,
+                httponly=True,
+                secure=not settings.TEST_MODE,
+                samesite="lax",
+                path=ADMIN_COOKIE_PATH,
+            )
+            logger.info(module="admin_auth", message="admin login ด้วย LINE", user_id=admin.id)
+            return {"success": True, "data": admin_profile(admin)}
+
+        @router.get("/me")
+        def get_me(user: Administrator = Depends(get_current_user)):
+            return {"success": True, "data": admin_profile(user)}
+
+        # ไม่ต้องผ่านการตรวจสิทธิ์ — session หมดอายุ / admin ถูกปิดใช้งานก็ต้อง logout ได้
+        @router.post("/logout")
+        def logout(request: Request, response: Response, db: Session = Depends(get_session)):
+            token = request.cookies.get(ADMIN_SESSION_COOKIE)
+            if token:
+                DBManagerAdmin.delete_admin_session(db, token)
+            response.delete_cookie(ADMIN_SESSION_COOKIE, path=ADMIN_COOKIE_PATH)
+            return {"success": True}
 
         @router.get("/status")
         def get_system_status(
@@ -51,7 +161,7 @@ class AdministratorAPIs:
             user: Administrator = Depends(get_current_user),
         ):
             """สถานะจริงของระบบสำหรับการ์ดบนหน้าแรกของ console (เดิมเป็นค่า hardcode)"""
-            logger.info(module="administrator", message="fetching status", user_id=user.uid)
+            logger.info(module="administrator", message="fetching status", user_id=user.id)
             return {
                 "success": True,
                 "data": DBManagerAdmin.get_system_status(db),
@@ -64,7 +174,7 @@ class AdministratorAPIs:
             user: Administrator = Depends(get_current_user),
         ):
             """ตัวเลขภาพรวมสำหรับหน้า Stats"""
-            logger.info(module="administrator", message="fetching metrics", user_id=user.uid)
+            logger.info(module="administrator", message="fetching metrics", user_id=user.id)
             return {
                 "success": True,
                 "data": DBManagerMonitoring.get_admin_metrics(db, days=max(1, min(days, 90))),
@@ -231,7 +341,7 @@ class AdministratorAPIs:
             logger.info(
                 module="administrator",
                 message=f"profile sync for uid: {user.uid} success: {result.get('success')}",
-                user_id=user.uid,
+                user_id=user.id,
             )
             return result
 
@@ -274,7 +384,7 @@ class AdministratorAPIs:
             logger.info(
                 module="administrator",
                 message="Fetching all system configurations",
-                user_id=user.uid,
+                user_id=user.id,
             )
             return DBManagerAdmin.get_system_config_data(db)
 

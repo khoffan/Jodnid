@@ -114,6 +114,8 @@ npm run build && npm run lint
     `audit_log(logger, user, "<action>", {...})` แทน `logger.info` ธรรมดา — เรียก **หลัง** ทำงานเสร็จ
     และใส่ `"success": _succeeded(result)` เพื่อไม่ให้บันทึกการกระทำที่ไม่ได้เกิดขึ้นจริง
   - `scripts/verify_pipeline.py` มีหัวข้อตรวจสองข้อนี้อยู่ ถ้าลืมจะ FAIL ทันที
+  - ยกเว้นแค่ `POST /auth/line` (login — ตัดสินสิทธิ์จากรายชื่อเอง) และ `POST /logout` ใน
+    `_ADMIN_PUBLIC_ROUTES`; ทุก route ยังผ่าน `require_admin_origin` (กัน CSRF) ที่ผูกไว้ระดับ router
 - **ห้ามให้ endpoint ไหนสร้างแถว `Administrator`** — การเพิ่ม admin ทำผ่าน
   `python scripts/seed_admin.py` เท่านั้น (เคยมีช่องโหว่ให้ใครก็ได้ยกระดับตัวเองเป็น admin)
 - **Logic ที่แตะ DB** → เป็น `@staticmethod` ใน `DBManager*` ที่เหมาะสม ([model/db/](model/db/) —

@@ -1,6 +1,6 @@
 # แผนย้าย admin console จาก Firebase Auth → LINE Login + session ของเราเอง
 
-ร่างเมื่อ 2026-12-16 — ยังไม่ได้เริ่มทำ
+ร่างเมื่อ 2026-12-16 — ตัดสินใจครบแล้ว ยังไม่ได้เริ่มทำ
 
 ## เป้าหมาย
 
@@ -37,7 +37,7 @@
 | `middleware/line_auth.py` | `exchange_code_for_tokens` รับ channel id/secret/redirect เป็น argument (ใช้ร่วม dashboard/admin) และดัก timeout/เน็ตหลุด → 502 ข้อความไทย |
 | `Administrator` | เพิ่ม `line_user_id` (unique, nullable ช่วงย้าย), `email` เป็น nullable (LINE ไม่ให้อีเมล — scope `profile openid`) |
 | ตารางใหม่ `AdminSession` | `token_hash` (PK, เก็บ hash ไม่เก็บ token จริง), `admin_id` FK, `created_at`, `expires_at` — แบบเดียวกับ `WebSession` |
-| cookie | `jodnid_admin_session`, HttpOnly, Secure (prod), SameSite=Lax, `path=/api/administrator`, อายุตามที่ตกลง (ร่าง: 7 วัน) |
+| cookie | `jodnid_admin_session`, HttpOnly, Secure (prod), SameSite=Lax, `path=/api/administrator`, อายุ 7 วัน |
 | `POST /api/administrator/auth/line` | `{code}` → แลก token กับ channel ของ admin → verify → หา `Administrator` จาก `sub` → ตรวจ `is_active` → ออก cookie + อัปเดตชื่อ/รูปจาก LINE; ไม่ผ่าน = 401/403 + log, ไม่ออก cookie |
 | `GET /api/administrator/me` | แทน `POST /sync` — คืนแถว admin ปัจจุบัน (ใช้ตอนเปิดแอป) |
 | `POST /api/administrator/logout` | ลบ session ใน DB + ลบ cookie (ไม่ต้องผ่านการตรวจสิทธิ์ — session หมดอายุแล้วก็ต้อง logout ได้) |
@@ -54,7 +54,7 @@
 | `common/lib/api.js` | `withCredentials: true`, ลบ interceptor ที่แนบ Firebase token, คง interceptor พาออกจากระบบ |
 | หน้า login | ปุ่ม "เข้าสู่ระบบด้วย LINE" + `state` สุ่ม (กัน CSRF ของ OAuth) → หน้า `/login/callback` แลก code |
 | `auth.store.js` | เปิดแอป = `GET /me`; ไม่มี `onAuthStateChanged` / `verifyAdmin` แบบ Firebase แล้ว |
-| `ProfilePage` | ลบส่วนเปลี่ยนรหัสผ่าน (ไม่มีรหัสผ่านแล้ว); ชื่อ/รูปมาจาก LINE; เบอร์โทรแก้ได้ผ่าน `PATCH /me` (ถ้ายังต้องการ) |
+| `ProfilePage` | แสดงอย่างเดียว: ชื่อ/รูปจาก LINE + role — ลบส่วนเปลี่ยนรหัสผ่านและช่องเบอร์โทร |
 | ลบ | `firebase` dependency, `common/firebase/firebase_config.js`, `config.firebase`, `VITE_FIREBASE_*` |
 
 ### scripts/seed_admin.py
@@ -83,11 +83,12 @@
    (Settings, `.env.example`, Render), `VITE_FIREBASE_*` (Vercel), migration ลบคอลัมน์ `uid`,
    อัปเดต CLAUDE.md (ส่วน Auth) แล้วค่อยลบ Firebase project
 
-## ต้องตัดสินใจก่อนเริ่ม
+## ตัดสินใจแล้ว (2026-12-16)
 
-1. LINE channel แยกของ admin (แนะนำ) หรือใช้ channel เดียวกับ dashboard
-2. อายุ session ของ admin (ร่าง 7 วัน — สั้นกว่า dashboard 30 วัน เพราะแก้ config ทั้งระบบได้)
-3. ยังต้องการเก็บ/แก้เบอร์โทรของ admin ไหม (ถ้าไม่ ลบคอลัมน์ `phone` ทิ้งในขั้น 3)
+1. **แยก LINE channel ของ admin** ตั้งสถานะ Developing + เพิ่มเจ้าของเป็น Tester (กัน 2 ชั้น)
+2. **อายุ session ของ admin 7 วัน** (dashboard 30 วัน)
+3. **ไม่เก็บเบอร์โทรแล้ว** — ลบช่องเบอร์ในหน้าโปรไฟล์ (ขั้น 2) และคอลัมน์ `phone` (ขั้น 3)
+   หน้าโปรไฟล์เหลือแสดงชื่อ/รูปจาก LINE + role ไม่ต้องมี `PATCH /me`
 
 ## งานที่เจ้าของโปรเจกต์ต้องทำเอง
 

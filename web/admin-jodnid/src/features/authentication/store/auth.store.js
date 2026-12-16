@@ -1,82 +1,89 @@
 import { create } from "zustand";
-import { auth } from "../../../common/firebase/firebase_config";
-import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import api, { errorMessage, setOnAuthLost } from "../../../common/lib/api";
 
+// state แบบสุ่มกัน CSRF ของ OAuth — เทียบตอน LINE เด้งกลับมาที่ /login/callback (ใช้ครั้งเดียว)
+const OAUTH_STATE_KEY = "admin_line_oauth_state";
+
+const lineAuthorizeUrl = (state) => {
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: import.meta.env.VITE_LINE_CHANNEL_ID_ADMIN,
+    // ต้องตรงกับที่ backend ใช้แลก code (ADMIN_URL + /login/callback) และ Callback URL ใน LINE Developers
+    redirect_uri: `${window.location.origin}/login/callback`,
+    state,
+    scope: "profile openid",
+  });
+  return `https://access.line.me/oauth2/v2.1/authorize?${params}`;
+};
+
 const useAuthStore = create((set) => ({
-  // แถว Administrator จาก backend เท่านั้น — มีค่าเมื่อผ่าน /sync แล้ว (ไม่ใช่แค่ login Firebase ได้)
+  // แถว Administrator จาก backend — มีค่าเมื่อ cookie session ใช้ได้ (GET /me หรือ login ผ่าน)
   user: null,
-  isLoading: true, // กำลังตรวจสถานะตอนเปิดแอป
-  isVerifying: false, // กำลังตรวจสิทธิ์หลังกดเข้าสู่ระบบ
+  isLoading: true, // กำลังตรวจ session ตอนเปิดแอป
+  isVerifying: false, // กำลังแลก code กับ backend หลัง LINE เด้งกลับมา
   authError: "",
 
-  // เรียกทุกครั้งที่สถานะ Firebase เปลี่ยน: ต้องมีแถว Administrator ที่ยังเปิดใช้งานอยู่ถึงเข้าได้
-  // Firebase account ที่สมัครเองได้ (API key อยู่ใน bundle) จึงต้องตรวจกับ backend ทุกครั้ง
-  verifyAdmin: async (firebaseUser) => {
-    if (!firebaseUser) {
-      set({ user: null, isLoading: false, isVerifying: false });
-      return;
-    }
-    let response;
+  // เปิดแอป: cookie ยังใช้ได้ไหม (cookie เป็น HttpOnly หน้าเว็บอ่านเองไม่ได้ ต้องถาม backend)
+  loadMe: async () => {
     try {
-      response = await api.post("/api/administrator/sync", {
-        name: firebaseUser.displayName,
-        phone: firebaseUser.phoneNumber,
-        profile: firebaseUser.photoURL,
-      });
+      const { data } = await api.get("/api/administrator/me");
+      set({ user: data.data, isLoading: false });
     } catch (error) {
       const status = error?.response?.status;
-      set({ user: null, isLoading: false, isVerifying: false });
-      if (status === 401 || status === 403) {
-        // ไม่มีสิทธิ์ (ไม่มีแถว Administrator / ถูกปิดใช้งาน) → ออกจาก Firebase ด้วย
-        set({ authError: errorMessage(error, "บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console") });
-        await signOut(auth);
-      } else {
-        // backend ล่ม/timeout ไม่ได้แปลว่าไม่มีสิทธิ์ — ไม่ sign out ให้ลองใหม่ได้
-        set({ authError: errorMessage(error, "เชื่อมต่อระบบไม่ได้ กรุณาลองใหม่อีกครั้ง") });
-      }
-      return;
-    }
-
-    // ระหว่างรอ /sync ผู้ใช้อาจกดออกจากระบบหรือเปลี่ยนบัญชีไปแล้ว — ห้ามตั้ง user จากผลที่มาช้า
-    if (auth.currentUser?.uid !== firebaseUser.uid) return;
-
-    if (!response.data?.success) {
+      // 401/403 = ยังไม่ได้ login / ถูกปิดใช้งาน → ไปหน้า login เงียบๆ; อย่างอื่นคือ backend มีปัญหา
       set({
         user: null,
         isLoading: false,
-        isVerifying: false,
-        authError: response.data?.message || "บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console",
+        authError:
+          status === 401
+            ? ""
+            : errorMessage(error, "เชื่อมต่อระบบไม่ได้ กรุณาลองใหม่อีกครั้ง"),
       });
-      await signOut(auth);
-      return;
     }
-    set({ user: response.data.data, isLoading: false, isVerifying: false, authError: "" });
   },
 
-  // สำเร็จแล้ว onAuthStateChanged → verifyAdmin จะตัดสินต่อว่าเข้าได้หรือไม่
-  signIn: async (email, password) => {
+  startLogin: () => {
+    const state = crypto.randomUUID();
+    sessionStorage.setItem(OAUTH_STATE_KEY, state);
+    window.location.href = lineAuthorizeUrl(state);
+  },
+
+  // หน้า /login/callback — สิทธิ์ตัดสินที่ backend (รายชื่อในตาราง Administrator)
+  completeLogin: async (code, state) => {
+    const expected = sessionStorage.getItem(OAUTH_STATE_KEY);
+    sessionStorage.removeItem(OAUTH_STATE_KEY);
+    if (!code || !state || state !== expected) {
+      set({ authError: "คำขอเข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่" });
+      return false;
+    }
     set({ isVerifying: true, authError: "" });
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      const { data } = await api.post("/api/administrator/auth/line", { code });
+      set({ user: data.data, isVerifying: false, isLoading: false });
       return true;
-    } catch {
-      set({ isVerifying: false, authError: "อีเมลหรือรหัสผ่านไม่ถูกต้อง" });
+    } catch (error) {
+      set({
+        user: null,
+        isVerifying: false,
+        authError: errorMessage(error, "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"),
+      });
       return false;
     }
   },
 
-  setUser: (user) => set({ user }),
-
   signOut: async () => {
-    await signOut(auth);
+    try {
+      await api.post("/api/administrator/logout");
+    } catch {
+      // ออกจากหน้าเว็บต่อแม้ backend ไม่ตอบ — cookie จะหมดอายุเองใน 7 วัน
+    }
     set({ user: null, isLoading: false, authError: "" });
   },
 }));
 
-// หลุดสิทธิ์ระหว่างใช้งาน (ถูกปิดใช้งาน / token ใช้ไม่ได้) → ออกจากระบบ แล้วหน้า login แสดงเหตุผล
-setOnAuthLost(async (message) => {
-  await signOut(auth);
+// หลุดสิทธิ์ระหว่างใช้งาน (ถูกปิดใช้งาน / session หมดอายุ) → ออกจากระบบ แล้วหน้า login แสดงเหตุผล
+setOnAuthLost((message) => {
+  if (!useAuthStore.getState().user) return;
   useAuthStore.setState({ user: null, isLoading: false, authError: message });
 });
 

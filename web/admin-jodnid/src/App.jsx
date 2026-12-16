@@ -1,11 +1,10 @@
 import { useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router";
 import { SystemConfiguration } from "./features/systemConfiguration/pages/SystemConfiguration";
-import { onAuthStateChanged } from "firebase/auth";
-import { auth } from "./common/firebase/firebase_config";
 
 import AdminSidebar from "./common/components/AdminSidebar";
 import LoginPage from "./features/authentication/pages/LoginPage";
+import LoginCallbackPage from "./features/authentication/pages/LoginCallbackPage";
 import AuthGuard from "./common/guard/AuthGuard";
 import useAuthStore from "./features/authentication/store/auth.store";
 import ProfilePage from "./features/profile/pages/ProfilePage";
@@ -17,6 +16,7 @@ import { CategoriesPage } from "./features/categories/pages/CategoriesPage";
 const element = (
   <Routes>
     <Route path="/login" element={<LoginPage />} />
+    <Route path="/login/callback" element={<LoginCallbackPage />} />
     <Route path="/" element={<AuthGuard />}>
       <Route index element={<DashboardPage />} />
       <Route path="configs" element={<SystemConfiguration />} />
@@ -34,11 +34,12 @@ const element = (
 export default function App() {
   const { user, isLoading } = useAuthStore();
   useEffect(() => {
-    // ทุกครั้งที่ Firebase เปลี่ยนสถานะ ต้องตรวจกับ backend ว่าเป็น admin จริง ไม่ใช่เชื่อ Firebase อย่างเดียว
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      useAuthStore.getState().verifyAdmin(firebaseUser);
-    });
-    return () => unsubscribe();
+    // หน้า callback แลก code เอง — ไม่ต้องถาม /me ซ้อน (จะได้ 401 แล้วเด้งกลับหน้า login ก่อน)
+    if (window.location.pathname === "/login/callback") {
+      useAuthStore.setState({ isLoading: false });
+      return;
+    }
+    useAuthStore.getState().loadMe();
   }, []);
 
   if (isLoading) {

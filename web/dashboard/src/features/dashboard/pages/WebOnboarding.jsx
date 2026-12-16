@@ -1,5 +1,6 @@
 import { Bell, ChevronDown, Plus } from "lucide-react";
 import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboarding";
+import { moneyShort as money } from "../../../common/lib/format";
 
 // ---------------------------------------------------------------------------
 // หน้าตั้งค่าเริ่มต้น / ตั้งงบ สาย web (จอคอม): เห็นทุกอย่างในหน้าเดียว ไม่มี stepper
@@ -7,7 +8,6 @@ import { ICON_OPTIONS, budgetEntries, useOnboarding } from "../hooks/useOnboardi
 // ขวา = สรุปยอด + ปุ่มบันทึก (ติดขอบบนเวลาเลื่อน)
 // logic ทั้งหมดอยู่ใน useOnboarding — ไฟล์นี้มีแต่หน้าจอ
 // ---------------------------------------------------------------------------
-const money = (value) => Number(value || 0).toLocaleString("th-TH", { maximumFractionDigits: 2 });
 
 const card = "bg-white rounded-panel border border-hairline";
 const field =

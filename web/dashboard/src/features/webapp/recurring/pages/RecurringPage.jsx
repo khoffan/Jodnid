@@ -3,8 +3,8 @@ import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 import { Trash2 } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useRecurringStore } from "../store/recurring.store";
+import { moneyShort as money } from "../../../../common/lib/format";
 
-const money = (n) => Number(n).toLocaleString("th-TH", { maximumFractionDigits: 2 });
 const field =
   "w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm min-h-11 focus:outline-none focus:ring-2 focus:ring-primary";
 const EMPTY = { item_name: "", amount: "", category: "", type: "expense", day_of_month: 1 };

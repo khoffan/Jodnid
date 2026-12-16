@@ -1,7 +1,6 @@
 import { Save, Info, X } from "lucide-react";
 import { useState, useEffect } from "react";
-import Switch from "../../../common/components/Switch";
-import { Alert } from "../../../common/components/ui";
+import { Alert, Modal, Toggle } from "../../../common/components/ui";
 
 export const ConfigModal = ({
   isOpen,
@@ -47,29 +46,22 @@ export const ConfigModal = ({
   const isBoolean = selectedConfig?.value_type === "boolean";
   const isEnabled = String(localValue).toLowerCase() === "true";
 
-  const toggleBoolean = () => {
-    setLocalValue(isEnabled ? "false" : "true");
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-night/50 p-4">
-      <div
-        className="bg-white rounded-[14px] shadow-xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-      >
+    <Modal onClose={close} labelledBy="config-modal-title">
         <div className="flex items-center justify-between px-6 py-4 border-b border-line-soft">
           <div>
             <div className="flex items-center gap-2 text-brand">
               <Info size={18} />
-              <h2 className="font-semibold text-lg text-ink">
+              <h2 id="config-modal-title" className="font-semibold text-lg text-ink">
                 แก้ไขการตั้งค่า
               </h2>
             </div>
             <p className="text-xs text-muted mt-1">{selectedConfig?.name}</p>
           </div>
           <button
+            type="button"
             onClick={close}
+            aria-label="Close"
             className="p-2 text-muted hover:text-ink hover:bg-line-soft rounded-lg transition-colors self-start"
           >
             <X size={20} />
@@ -110,15 +102,11 @@ export const ConfigModal = ({
                   เปิดหรือปิดฟีเจอร์นี้ในระบบ
                 </span>
               </div>
-              <button
-                type="button"
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand/40 focus:ring-offset-2 ${isEnabled ? "bg-brand" : "bg-[#c5ccc6]"}`}
-                onClick={toggleBoolean}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isEnabled ? "translate-x-6" : "translate-x-1"}`}
-                />
-              </button>
+              <Toggle
+                checked={isEnabled}
+                label="สถานะการใช้งาน"
+                onChange={(next) => setLocalValue(next ? "true" : "false")}
+              />
             </div>
           ) : (
             <div className="space-y-1">
@@ -126,10 +114,7 @@ export const ConfigModal = ({
                 <label className="text-xs font-medium text-muted">
                   Value
                 </label>
-                <Switch
-                  value={useTextArea}
-                  onChange={(value) => setUseTextArea(value)}
-                />
+                <Toggle checked={useTextArea} label="Multi-line value" onChange={setUseTextArea} />
               </div>
               {useTextArea ? (
                 <textarea
@@ -171,12 +156,14 @@ export const ConfigModal = ({
 
         <div className="px-6 py-4 border-t border-line-soft flex justify-end gap-2">
           <button
+            type="button"
             onClick={close}
             className="h-11 px-4 font-medium text-ink-soft hover:bg-line-soft rounded-[10px] transition-colors"
           >
             ยกเลิก
           </button>
           <button
+            type="button"
             onClick={handleSave}
             className="flex items-center gap-2 h-11 px-4 font-semibold text-white bg-brand hover:bg-brand-hover rounded-[10px] transition-colors"
           >
@@ -184,7 +171,6 @@ export const ConfigModal = ({
             บันทึกการเปลี่ยนแปลง
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

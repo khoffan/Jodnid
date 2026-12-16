@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { btn } from "../lib/classes";
 
@@ -70,7 +71,31 @@ export const Toggle = ({ checked, onChange, label, disabled = false, tone = "bra
   </button>
 );
 
-export const Pager = ({ from, to, total, unit, onPrev, onNext, canPrev, canNext }) => (
+// <dialog> ของ browser: Esc ปิด, focus ไม่หลุดออกนอก modal, backdrop มาเอง — render เฉพาะตอนเปิด
+// Esc ไม่ปิดเอง แต่เรียก onClose ให้ state ของผู้เรียกเป็นตัวตัดสิน (บางตัวต้องล้างฟอร์มก่อนปิด)
+export const Modal = ({ onClose, labelledBy, children }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={labelledBy}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      className="m-auto p-0 bg-white rounded-[14px] shadow-xl w-[calc(100%-2rem)] max-w-md max-h-[90vh] open:flex flex-col overflow-hidden backdrop:bg-night/50"
+    >
+      {children}
+    </dialog>
+  );
+};
+
+export const Pager =({ from, to, total, unit, onPrev, onNext, canPrev, canNext }) => (
   <div className="flex items-center justify-between gap-3 px-5 py-2.5 border-t border-line-soft text-sm text-muted">
     <span>
       {from}–{to} จาก {total.toLocaleString()} {unit}

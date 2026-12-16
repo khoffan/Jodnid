@@ -8,14 +8,8 @@ import { ScanReview } from "../components/ScanReview";
 import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
 import { takeSharedImage } from "../../../../common/lib/pwa";
-
-// วันที่แบบ YYYY-MM-DD ตามเวลาเครื่อง (toISOString เป็น UTC → ก่อน 07:00 จะได้วันที่ของเมื่อวาน)
-const localDate = (offsetDays = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+import { addDays, localDate, money } from "../../../../common/lib/format";
+import { DateField } from "../../../../common/components/DateField";
 
 // ถาม backend ว่า AI จัดหมวดเสร็จหรือยัง ทุก 3 วินาที ไม่เกิน 60 วินาที แล้วโชว์ผลเด่นไว้ 4 วินาที
 const AI_POLL_MS = 3000;
@@ -25,7 +19,6 @@ const AI_FRESH_MS = 4000;
 // จอสัมผัสไม่มี Shift+Enter → ให้ Enter ขึ้นบรรทัดใหม่ แล้วกดปุ่มบันทึกแทน
 const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
-const money = (value) => value.toLocaleString("th-TH", { minimumFractionDigits: 2 });
 
 // ปุ่มเลือกแบบเม็ดยา (หมวด / วันที่) — สูง ≥ 44px ให้กดด้วยนิ้วได้
 const chip = (active) =>
@@ -70,7 +63,7 @@ export default function AddTransactionPage() {
   const [category, setCategory] = useState("");
   // true เมื่อผู้ใช้กดเลือกหมวดเอง → หยุดเดาหมวดจากชื่อ
   const [categoryPicked, setCategoryPicked] = useState(false);
-  const [date, setDate] = useState(() => localDate(0));
+  const [date, setDate] = useState(() => localDate());
   const [showMore, setShowMore] = useState(false);
   const [errors, setErrors] = useState({});
   // งานที่กำลังรอ: { source: "quick" | "form" | "scan" | "review", text, short, startedAt }
@@ -276,7 +269,7 @@ export default function AddTransactionPage() {
       return {
         ...i,
         category: guessed || "อื่นๆ",
-        date: localDate(0),
+        date: localDate(),
         auto_category: !guessed && i.type === "expense",
       };
     };
@@ -292,7 +285,7 @@ export default function AddTransactionPage() {
       const income = parseQuickLines(lines.filter((l) => l.startsWith("+")).join("\n"));
       if (ai.success && ai.items.length > 0 && income.invalid.length === 0) {
         items = [
-          ...ai.items.map((i) => ({ ...i, type: "expense", date: localDate(0) })),
+          ...ai.items.map((i) => ({ ...i, type: "expense", date: localDate() })),
           ...income.items.map(withGuess),
         ];
       }
@@ -316,7 +309,7 @@ export default function AddTransactionPage() {
   const handleRepeat = (r) => {
     if (isLoading) return;
     save(
-      [{ amount: r.amount, note: r.note, type: r.type, category: r.category, date: localDate(0) }],
+      [{ amount: r.amount, note: r.note, type: r.type, category: r.category, date: localDate() }],
       `"${r.note}"`,
       {},
       "quick",
@@ -346,7 +339,7 @@ export default function AddTransactionPage() {
   };
 
   const dateLabel =
-    date === localDate(0) ? "วันนี้" : date === localDate(-1) ? "เมื่อวาน" : date;
+    date === localDate() ? "วันนี้" : date === localDate(addDays(new Date(), -1)) ? "เมื่อวาน" : date;
 
   return (
     <div className="min-h-screen text-ink">
@@ -431,7 +424,7 @@ export default function AddTransactionPage() {
             key={scan.attachment_id}
             scan={scan}
             categories={categories}
-            today={localDate(0)}
+            today={localDate()}
             saving={busy?.source === "review"}
             error={pageError}
             onSave={handleScanSave}
@@ -682,23 +675,20 @@ export default function AddTransactionPage() {
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setDate(localDate(0))} className={chip(date === localDate(0))}>
+                  <button type="button" onClick={() => setDate(localDate())} className={chip(date === localDate())}>
                     วันนี้
                   </button>
-                  <button type="button" onClick={() => setDate(localDate(-1))} className={chip(date === localDate(-1))}>
+                  <button type="button" onClick={() => setDate(localDate(addDays(new Date(), -1)))} className={chip(date === localDate(addDays(new Date(), -1)))}>
                     เมื่อวาน
                   </button>
-                  <label className="flex-1 min-w-40">
-                    <span className="sr-only">เลือกวันที่อื่น</span>
-                    <input
-                      type="date"
-                      value={date}
-                      max={localDate(0)}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full min-h-11 px-3 border border-hairline-strong rounded-full text-sm outline-none focus:border-primary"
-                      required
-                    />
-                  </label>
+                  <DateField
+                    value={date}
+                    max={localDate()}
+                    onChange={setDate}
+                    className="flex-1 min-w-40 min-h-11 px-3 border border-hairline-strong rounded-full text-sm"
+                    aria-label="เลือกวันที่อื่น"
+                    required
+                  />
                 </div>
               </div>
             )}

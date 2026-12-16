@@ -12,6 +12,19 @@
 
 ---
 
+## 2026-12-15 (+07) — เตือนสลิปซ้ำในหน้าตรวจผลสแกน
+
+- ที่มา: 1 ธ.ค. สลิปเดียวกันถูกบันทึกด่วนลง "อื่นๆ" 2 รอบ แล้วลบตรงใน DB → `current_spent` ค้าง 3,151.72
+  (โหมดบันทึกด่วนหายไปพร้อม LINE bot แล้ว แต่บนเว็บยังกดบันทึกสลิปเดิมซ้ำเองได้)
+- `DBManagerTransactions.find_recent_scan_duplicate()` หาชุด (undo_token) ที่มีรูปแนบและยอดรวม = ยอดสุทธิของสลิป
+  ภายใน 7 วัน → `POST /api/web/transaction/scan` ส่ง `possible_duplicate` → `ScanReview` ขึ้น ⚠️ (ไม่บล็อก)
+- `python scripts/verify_pipeline.py` (env จำลอง เพราะ `.env` ในเครื่องมีแค่ `DATABASE_URL`) → **ผ่าน 44/55**
+  หัวข้อใหม่ "สแกนสลิปซ้ำ" ผ่าน; 11 หัวข้อที่ไม่ผ่านเป็นฝั่ง admin ทั้งหมด พังตอน init Firebase ด้วย key ปลอม
+  (`RuntimeError: invalid FIREBASE_ACCOUNT_KEY`) ไม่เกี่ยวกับงานนี้ — ต้องรันซ้ำด้วย `.env` จริง
+- ลองกับ `dev.db` (อ่านอย่างเดียว): สแกน TikTok Pay Later ซ้ำวันที่ 2 ธ.ค. → เจอ, วันที่ 15 ธ.ค. → ไม่เจอ (เกิน 7 วัน),
+  สลิป 7-11 เช้านี้ ฿123 → เจอชุด 4 รายการ
+- dashboard lint/build ผ่าน **ยังไม่ได้สแกนจริงผ่านเว็บ** (ต้อง login + Typhoon OCR)
+
 ## 2026-12-14 16:40 (+07) — เก็บงานค้างจาก backlog: admin auth ใช้ `Depends(get_session)` + พาออกเมื่อหลุดสิทธิ์
 
 - `middleware/auth.py` `get_current_user` รับ session ผ่าน `Depends(get_session)` แทนเปิด `Session(engine)` เอง

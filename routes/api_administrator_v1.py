@@ -127,7 +127,7 @@ class AdministratorAPIs:
             ensure_admin_active(admin)
 
             DBManagerAdmin.update_admin_line_profile(
-                db, admin, payload.get("name"), payload.get("picture")
+                db, admin, payload.get("name"), payload.get("picture"), payload.get("email")
             )
             session_token = DBManagerAdmin.create_admin_session(db, admin.id)
             response.set_cookie(

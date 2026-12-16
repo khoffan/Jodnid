@@ -76,7 +76,12 @@ class DBManagerUsers:
 
         if not user:
             # กรณี User ใหม่: สร้าง Record ใหม่
-            user = Users(line_user_id=line_user_id, display_name=display_name)
+            user = Users(
+                line_user_id=line_user_id,
+                display_name=display_name,
+                email=profile.get("email") if profile else None,
+                picture_url=profile.get("picture_url") if profile else None,
+            )
             session.add(user)
             try:
                 session.commit()

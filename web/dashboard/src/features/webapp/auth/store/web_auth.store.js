@@ -36,7 +36,7 @@ const lineAuthorizeUrl = (state) => {
   const redirectUri = window.location.origin + "/login/callback";
   return `https://access.line.me/oauth2/v2.1/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(
     redirectUri,
-  )}&state=${encodeURIComponent(state)}&scope=profile%20openid`;
+  )}&state=${encodeURIComponent(state)}&scope=profile%20openid%20email`;
 };
 // โปรไฟล์ล่าสุด (user_id/ชื่อ/รูป ไม่มี token) ให้เปิดแอปตอนออฟไลน์แล้วจดเข้าคิวได้ — ล้างตอน logout
 const LAST_USER_KEY = "jodnid_last_user";

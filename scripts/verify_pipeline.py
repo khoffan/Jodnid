@@ -1109,6 +1109,7 @@ def _admin_auth_app():
         s.commit()
         s.add(m.Administrator(id="a-on", line_user_id="U_ON", role_id=role.id))
         s.add(m.Administrator(id="a-off", line_user_id="U_OFF", role_id=role.id, is_active=False))
+        s.add(m.Administrator(id="a-mail", line_user_id="U_MAIL", email="seed@x", role_id=role.id))
         s.commit()
 
     def _session():
@@ -1126,7 +1127,9 @@ def _admin_auth_app():
     ), patch.object(_settings, "LINE_CHANNEL_SECRET_ADMIN", "secret"), patch.object(
         admin_routes, "exchange_code_for_tokens", lambda code, *a: {"id_token": code}
     ), patch.object(
-        admin_routes, "verify_id_token_with_line", lambda tok, cid: {"sub": tok, "name": "N"}
+        admin_routes,
+        "verify_id_token_with_line",
+        lambda tok, cid: {"sub": tok, "name": "N", "email": f"{tok}@line"},
     ):
         yield TestClient(app, base_url=_ADMIN_ORIGIN), engine
 
@@ -1167,14 +1170,18 @@ def _():
         r = _admin_login(client, "U_ON")
         assert r.status_code == 200, (r.status_code, r.text)
         assert r.json()["data"]["role"] == "admin", r.json()
+        assert r.json()["data"]["email"] == "U_ON@line", "admin ที่ยังไม่มีอีเมลต้องได้อีเมลจาก LINE"
+        r2 = _admin_login(client, "U_MAIL")
+        assert r2.json()["data"]["email"] == "seed@x", "อีเมลเดิม (actor ใน audit) ห้ามถูกเขียนทับ"
         cookie = r.headers["set-cookie"].lower()
         for part in ("httponly", "samesite=lax", "path=/api/administrator", "max-age=604800"):
             assert part in cookie, f"cookie ขาด {part}: {cookie}"
         token = r.cookies.get(ADMIN_SESSION_COOKIE)
         with Session(engine) as s:
             rows = s.exec(select(m.AdminSession)).all()
+        rows = [row for row in rows if row.admin_id == "a-on"]
         assert len(rows) == 1 and rows[0].token_hash != token, "DB ต้องเก็บ hash ไม่ใช่ token จริง"
-    return "นอกรายชื่อ 401 / ถูกปิด 403 (ไม่มี cookie) / ผ่าน = cookie 7 วัน + hash ใน DB"
+    return "นอกรายชื่อ 401 / ถูกปิด 403 (ไม่มี cookie) / ผ่าน = cookie 7 วัน + hash ใน DB + อีเมลจาก LINE"
 
 
 @check("admin session: ปลอม/หมดอายุ/logout แล้ว = 401, ปิดใช้งานกลางทาง = 403, cookie สองระบบใช้ข้ามกันไม่ได้")

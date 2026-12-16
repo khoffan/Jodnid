@@ -89,13 +89,25 @@ class DBManagerAdmin:
 
     @staticmethod
     def update_admin_line_profile(
-        session: Session, admin: Administrator, name: str | None, picture: str | None
+        session: Session,
+        admin: Administrator,
+        name: str | None,
+        picture: str | None,
+        email: str | None = None,
     ) -> None:
-        """ชื่อ/รูปจาก LINE ทุกครั้งที่ login — แก้แถวเดิมเท่านั้น ไม่สร้างใหม่ (ดู seed_admin.py)"""
+        """ชื่อ/รูปจาก LINE ทุกครั้งที่ login — แก้แถวเดิมเท่านั้น ไม่สร้างใหม่ (ดู seed_admin.py)
+
+        อีเมลใส่ให้เฉพาะแถวที่ยังไม่มี: อีเมลคือ actor ใน audit log ไม่ให้เปลี่ยนไปมาตามบัญชี LINE
+        และคอลัมน์เป็น unique — ถ้า admin คนอื่นใช้อยู่แล้วก็ข้าม
+        """
         if name:
             admin.name = name
         if picture:
             admin.profile = picture
+        if email and not admin.email:
+            taken = session.exec(select(Administrator).where(Administrator.email == email)).first()
+            if not taken:
+                admin.email = email
         admin.updated_at = datetime.utcnow()
         session.add(admin)
         session.commit()

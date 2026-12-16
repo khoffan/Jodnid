@@ -11,7 +11,7 @@ const lineAuthorizeUrl = (state) => {
     // ต้องตรงกับที่ backend ใช้แลก code (ADMIN_URL + /login/callback) และ Callback URL ใน LINE Developers
     redirect_uri: `${window.location.origin}/login/callback`,
     state,
-    scope: "profile openid",
+    scope: "profile openid email", // email ได้เมื่อผู้ใช้กดยินยอมในหน้า LINE
   });
   return `https://access.line.me/oauth2/v2.1/authorize?${params}`;
 };

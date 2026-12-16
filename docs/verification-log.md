@@ -12,6 +12,23 @@
 
 ---
 
+## 2026-12-16 (+07) — ขออีเมลจาก LINE Login (dashboard + admin)
+
+- scope เป็น `profile openid email` ทั้งสองแอป (channel ได้สิทธิ์ OC_EMAIL แล้ว)
+- dashboard: ผู้ใช้ใหม่ได้ email/รูปตั้งแต่สร้าง (เดิมได้แค่ชื่อ — อัปเดตเฉพาะผู้ใช้เดิม)
+- admin: ใส่อีเมลจาก LINE เฉพาะแถวที่ยังว่าง และไม่ชนกับ admin คนอื่น (อีเมล = actor ใน audit log)
+- `verify_pipeline.py` → **ผ่าน 58/58** (หัวข้อ admin LINE login ตรวจทั้งได้อีเมลและไม่ทับอีเมลเดิม)
+- `get_or_create_user` กับ SQLite ในหน่วยความจำ: ผู้ใช้ใหม่ได้ email+รูป, ผู้ใช้เดิมอีเมลอัปเดต
+- landing `/privacy`: แจ้งว่าเก็บอีเมล (เมื่อกดอนุญาตใน LINE) + วันที่มีผล 16 ธ.ค. 2569
+
+## 2026-12-16 (+07) — admin LINE Login ขั้น 2 บน production
+
+- migration `a7c3e1f9d2b4` บน prod + `seed_admin.py --email ... --line-user-id ...` ผูก LINE กับ admin เดิม
+- deploy ขั้น 1 (`25c9ae3`, ยืนยันด้วย `/api/health`) แล้วตามด้วยขั้น 2 (`b90f21f`)
+- รอบแรกหลัง login ได้ "กรุณาเข้าสู่ระบบ": `VITE_API_BASE_URL` บน Vercel ยังชี้ Render ตรง → cookie เป็น
+  third-party ไม่ถูกส่งกลับ — ตั้งเป็นค่าว่างแล้ว redeploy (ค่า `VITE_*` ฝังตอน build)
+- เจ้าของโปรเจกต์ทดสอบบน production: login ด้วย LINE ผ่าน, toggle config ผ่าน (Origin ผ่าน Vercel rewrite ถึง Render)
+
 ## 2026-12-16 (+07) — admin LINE Login ขั้น 1: backend รับทั้ง cookie session และ Firebase
 
 - ตาม [admin-line-login-spec.md](admin-line-login-spec.md) ขั้น 1: `POST /api/administrator/auth/line`, `GET /me`,

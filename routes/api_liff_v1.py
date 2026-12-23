@@ -9,7 +9,7 @@ from ai.ocr import extract_text_from_image
 from ai.text_nlp import classify_categories, extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
-from helper.notify import send_web_push
+from helper.notify import send_web_push, send_welcome_push
 from helper.utils import Utilities
 from middleware.line_auth import (
     SESSION_COOKIE,
@@ -483,14 +483,25 @@ class LiffApi:
         @router.post("/web/push/subscribe", status_code=status.HTTP_201_CREATED)
         def subscribe_push(
             req: PushSubscribeRequest,
+            background_tasks: BackgroundTasks,
             user: dict = Depends(get_current_user),
             db: Session = Depends(get_session),
         ):
             user_id = ensure_same_user(user)
-            DBManagerPush.save_subscription(
+            _, is_new = DBManagerPush.save_subscription(
                 db, user_id, req.endpoint, req.keys.p256dh, req.keys.auth
             )
-            logger.info(module="web_push", message="เปิดแจ้งเตือน", user_id=user_id)
+            # เครื่องใหม่ → ทักทาย + ยืนยันว่าแจ้งเตือนถึงจริง (กดเปิดซ้ำบนเครื่องเดิมไม่ส่งซ้ำ)
+            if is_new:
+                background_tasks.add_task(
+                    send_welcome_push, req.endpoint, req.keys.p256dh, req.keys.auth
+                )
+            logger.info(
+                module="web_push",
+                message="เปิดแจ้งเตือน",
+                user_id=user_id,
+                payload={"new_device": is_new},
+            )
             return {"success": True}
 
         @router.post("/web/push/unsubscribe")

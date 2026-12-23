@@ -2,6 +2,7 @@
 
 import json
 import time
+from types import SimpleNamespace
 
 from pywebpush import WebPushException, webpush
 from sqlmodel import Session
@@ -49,6 +50,24 @@ def send_web_push(sub, payload: dict) -> int:
     except Exception as e:
         _log_push_failure(type(e).__name__, f"web push error: {type(e).__name__}: {e}", e)
         return 0
+
+
+# ส่งครั้งเดียวตอนผู้ใช้เพิ่งเปิดแจ้งเตือนบนเครื่องใหม่ — ทักทาย + ยืนยันว่าแจ้งเตือนใช้ได้จริง
+# ข้อความต้องตรงกับที่ cron ส่งจริง (api_cron_v1.py) ห้ามสัญญาแจ้งเตือนที่ไม่มี
+WELCOME_PUSH = {
+    "title": "🎉 เปิดแจ้งเตือนจดนิดแล้ว",
+    "body": "จะเตือนตอนเย็นถ้าวันนั้นยังไม่ได้จด และบอกเมื่องบใกล้เกินก่อนสิ้นเดือน",
+    "url": "/add?webapp=true",
+}
+
+
+def send_welcome_push(endpoint: str, p256dh: str, auth: str) -> int:
+    """แจ้งเตือนต้อนรับไปเครื่องเดียว (เรียกจาก BackgroundTasks — session ของ request ปิดไปแล้ว
+    จึงรับค่าเป็น str ไม่รับ object จาก DB)"""
+    if not settings.VAPID_PRIVATE_KEY:
+        return 0
+    sub = SimpleNamespace(endpoint=endpoint, p256dh=p256dh, auth=auth)
+    return send_web_push(sub, WELCOME_PUSH)
 
 
 def notify_user(

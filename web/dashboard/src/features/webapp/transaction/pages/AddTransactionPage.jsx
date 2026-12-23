@@ -10,6 +10,8 @@ import { BusyStatus } from "../components/BusyStatus";
 import { takeSharedImage } from "../../../../common/lib/pwa";
 import { addDays, localDate, money } from "../../../../common/lib/format";
 import { DateField } from "../../../../common/components/DateField";
+import { greeting } from "../../../../common/lib/greeting";
+import { useWebAuthStore } from "../../auth/store/web_auth.store";
 
 // ถาม backend ว่า AI จัดหมวดเสร็จหรือยัง ทุก 3 วินาที ไม่เกิน 60 วินาที แล้วโชว์ผลเด่นไว้ 4 วินาที
 const AI_POLL_MS = 3000;
@@ -341,9 +343,17 @@ export default function AddTransactionPage() {
   const dateLabel =
     date === localDate() ? "วันนี้" : date === localDate(addDays(new Date(), -1)) ? "เมื่อวาน" : date;
 
+  // ชื่อจาก LINE — ทักทายที่หัวหน้า ไม่มีชื่อ (เช่น ออฟไลน์ครั้งแรก) ก็ทักแบบไม่มีชื่อ
+  const userName = useWebAuthStore((s) => s.user?.name?.trim());
+  const hello = greeting();
+
   return (
     <div className="min-h-screen text-ink">
       <main className="px-4 sm:px-7 py-6 sm:py-7 pb-32 max-w-2xl">
+        <p className="text-sm text-ink-mute mb-1 truncate">
+          {hello.text}
+          {userName && ` คุณ${userName}`} <span aria-hidden="true">{hello.emoji}</span>
+        </p>
         <div className="flex justify-between items-baseline mb-5">
           <h1 className="text-2xl font-extrabold tracking-tight">จดรายการ</h1>
           <span className="text-sm text-ink-mute">

@@ -2,6 +2,7 @@
 
 import json
 import secrets
+import time
 from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
@@ -147,8 +148,10 @@ class DBManagerAdmin:
 
         # --- ฐานข้อมูล ---
         try:
+            started = time.perf_counter()
             session.exec(select(SystemConfiguration).limit(1)).first()
-            database = {"ok": True, "detail": "Connected"}
+            ms = round((time.perf_counter() - started) * 1000)
+            database = {"ok": True, "detail": "Connected", "latency_ms": ms}
         except Exception as e:
             database = {"ok": False, "detail": f"Error: {type(e).__name__}"}
 

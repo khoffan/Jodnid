@@ -82,7 +82,7 @@ export const CategoriesPage = () => {
   const rows = toTree(categories);
 
   return (
-    <div className="px-4 sm:px-8 py-7 max-w-[1120px] space-y-5">
+    <div className="page">
       <PageHeader
         title="Categories"
         subtitle="หมวดหมู่ส่วนกลางที่ผู้ใช้ทุกคนเห็น · AI ดึงไปใช้ใน prompt อัตโนมัติ · งบตัดที่หมวดแม่"
@@ -95,12 +95,13 @@ export const CategoriesPage = () => {
       )}
       {error && <Alert title="ดึงหมวดหมู่ไม่สำเร็จ">{error}</Alert>}
 
-      <div className="flex flex-wrap gap-4 items-start">
-        <Card aria-labelledby="category-tree" className="flex-[999_1_520px] min-w-0 overflow-hidden">
-          <div className="px-5 py-4 border-b border-line-soft">
-            <h2 id="category-tree" className="text-base font-semibold">
+      <div className="grid grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
+        <Card aria-labelledby="category-tree" className="overflow-hidden">
+          <div className="flex items-center gap-3 px-5 py-3.5 border-b border-line-soft">
+            <h2 id="category-tree" className="text-[15px] font-semibold">
               Global categories <span className="text-muted font-medium">· {categories.length}</span>
             </h2>
+            <span className="ml-auto text-xs text-muted">จำนวนรายการ = 30 วันล่าสุด ทุกผู้ใช้</span>
           </div>
 
           {isLoading && <EmptyRow>กำลังโหลด...</EmptyRow>}
@@ -130,6 +131,9 @@ export const CategoriesPage = () => {
                         <p className="text-xs text-muted">อยู่ใต้ {category.parent_name}</p>
                       )}
                     </div>
+                    <span className="w-28 text-right text-xs text-muted tabular-nums">
+                      ใช้ {(category.uses_30d ?? 0).toLocaleString("th-TH")} รายการ
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleEdit(category)}
@@ -173,7 +177,8 @@ export const CategoriesPage = () => {
           </ul>
         </Card>
 
-        <Card aria-labelledby="category-form" className="flex-[1_1_320px] min-w-0 p-5">
+        <div className="flex flex-col gap-4">
+        <Card aria-labelledby="category-form" className="p-5">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="flex justify-between items-center gap-2">
               <h2 id="category-form" className="text-base font-semibold">
@@ -239,6 +244,20 @@ export const CategoriesPage = () => {
             </button>
           </form>
         </Card>
+
+        {/* ชื่อหมวดเข้า system prompt ตรงๆ (generate_system_prompt_categories) — ดูก่อนว่า AI เห็นอะไร */}
+        <Card aria-labelledby="ai-preview" className="px-5 py-4 flex flex-col gap-2.5">
+          <h2 id="ai-preview" className="text-[15px] font-semibold">
+            AI เห็นหมวดแบบนี้
+          </h2>
+          <p className="text-[13px] text-muted">
+            รูปแบบเดียวกับ generate_system_prompt_categories() — หมวดที่ผู้ใช้สร้างเองต่อท้ายรายการนี้
+          </p>
+          <pre className="m-0 p-3 bg-surface-soft border border-line-soft rounded-[10px] font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
+            {categories.map((category) => `- ${category.icon || "📁"} ${category.name}`).join("\n") || "—"}
+          </pre>
+        </Card>
+        </div>
       </div>
     </div>
   );

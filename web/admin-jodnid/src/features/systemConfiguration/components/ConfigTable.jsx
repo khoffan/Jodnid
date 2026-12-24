@@ -1,86 +1,73 @@
 import { EmptyRow, Toggle } from "../../../common/components/ui";
+import { shortDay } from "../../../common/lib/format";
 
 // ค่า boolean ใน DB อาจเป็น "True" (backend อ่านแบบไม่สนตัวพิมพ์) — แสดงให้ตรงกับที่ระบบใช้จริง
 const isTrue = (value) => String(value).toLowerCase() === "true";
 
 export const ConfigTable = ({ configs, onEdit, onToggle }) => {
-  const handleToggle = (config) => {
-    if (onToggle) {
-      const newValue = isTrue(config.value) ? "false" : "true";
-      onToggle(config.key, newValue);
-    }
-  };
-
   if (!configs || configs.length === 0) {
     return <EmptyRow>ไม่พบข้อมูลการตั้งค่า</EmptyRow>;
   }
 
   return (
-    <div className="w-full overflow-x-auto">
-      <table className="w-full min-w-[760px] text-left border-collapse">
-        <thead>
-          <tr className="bg-surface-soft text-muted text-xs">
-            <th className="px-5 py-2.5 font-medium">Config</th>
-            <th className="px-3 py-2.5 font-medium">Value</th>
-            <th className="px-3 py-2.5 font-medium">Type</th>
-            <th className="px-3 py-2.5 font-medium">Description</th>
-            <th className="px-5 py-2.5 font-medium text-right">
-              <span className="sr-only">Actions</span>
+    <table className="admin-table">
+      <thead>
+        <tr>
+          <th scope="col" style={{ width: "25%" }}>Key</th>
+          <th scope="col" style={{ width: "25%" }}>ชื่อ</th>
+          <th scope="col" style={{ width: "10%" }}>ชนิด</th>
+          <th scope="col" style={{ width: "19%" }}>ค่า</th>
+          <th scope="col" style={{ width: "12%" }}>แก้ล่าสุด</th>
+          <th scope="col" style={{ width: "9%" }}>
+            <span className="sr-only">การทำงาน</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {configs.map((config) => (
+          <tr key={config.key} className="hover:[&>*]:bg-surface-soft">
+            <th scope="row" className="text-left font-mono text-xs font-medium break-all">
+              {config.key}
             </th>
-          </tr>
-        </thead>
-        <tbody>
-          {configs.map((config) => (
-            <tr key={config.key} className="border-t border-line-soft hover:bg-surface-soft/60">
-              <td className="px-5 py-3 whitespace-nowrap">
-                <p className="font-medium">{config.name}</p>
-                <p className="font-mono text-xs text-muted">{config.key}</p>
-              </td>
-              <td className="px-3 py-3">
-                {config.value_type === "boolean" ? (
-                  <div className="flex items-center gap-2.5">
-                    <Toggle
-                      checked={isTrue(config.value)}
-                      label={config.name || config.key}
-                      onChange={() => handleToggle(config)}
-                    />
-                    <span
-                      className={`text-xs font-medium ${isTrue(config.value) ? "text-brand" : "text-muted"}`}
-                    >
-                      {isTrue(config.value) ? "Enabled" : "Disabled"}
-                    </span>
-                  </div>
-                ) : (
-                  <code
-                    className="block max-w-64 truncate font-mono text-[13px] text-ink-soft"
-                    title={config.value}
-                  >
-                    {config.value}
-                  </code>
-                )}
-              </td>
-              <td className="px-3 py-3">
-                <span className="text-xs font-medium text-ink-soft bg-line-soft px-2 py-0.5 rounded-md">
-                  {config.value_type}
-                </span>
-              </td>
-              <td className="px-3 py-3 text-muted max-w-xs truncate" title={config.description}>
-                {config.description}
-              </td>
-              <td className="px-5 py-2 text-right whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={() => onEdit(config)}
-                  aria-label={`Edit ${config.key}`}
-                  className="h-9 px-3 rounded-lg border border-field bg-white hover:bg-surface-soft"
+            <td>
+              <span className="block truncate" title={config.description || config.name}>
+                {config.name}
+              </span>
+            </td>
+            <td>
+              <span className="text-xs text-ink-soft border border-field rounded-md px-1.5 py-px">{config.value_type}</span>
+            </td>
+            <td>
+              {config.value_type === "boolean" ? (
+                <Toggle
+                  checked={isTrue(config.value)}
+                  label={config.name || config.key}
+                  tone={config.key === "is_maintenance_mode" ? "warn" : "brand"}
+                  onChange={() => onToggle(config.key, isTrue(config.value) ? "false" : "true")}
+                />
+              ) : (
+                <code
+                  className="inline-block max-w-full truncate align-middle font-mono text-xs bg-canvas rounded-md px-2 py-0.5"
+                  title={config.value}
                 >
-                  Edit
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                  {config.value}
+                </code>
+              )}
+            </td>
+            <td className="text-xs text-muted whitespace-nowrap">{shortDay(config.updated_at, true)}</td>
+            <td className="text-right">
+              <button
+                type="button"
+                onClick={() => onEdit(config)}
+                aria-label={`แก้ไข ${config.key}`}
+                className="h-8 px-2.5 rounded-lg border border-field bg-white text-[13px] hover:bg-surface-soft"
+              >
+                แก้ไข
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 };

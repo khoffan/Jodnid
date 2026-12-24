@@ -1,11 +1,17 @@
 """หมวดหมู่รายจ่าย (ส่วนกลางและของผู้ใช้แต่ละคน)"""
 
+from datetime import datetime, timedelta
 from typing import List
 
-from sqlmodel import Session, and_, or_, select
+from sqlmodel import Session, and_, col, func, or_, select
 
 from helper.logger import get_logger
 from model.models import Categories, Transactions, UserBudget
+
+
+
+# ช่วงที่นับ "ใช้ X รายการ" ในหน้า Categories ของ admin
+CATEGORY_USAGE_DAYS = 30
 
 
 class DBManagerCategories:
@@ -59,6 +65,18 @@ class DBManagerCategories:
         )
         categories = session.exec(statement).all()
         by_id = {category.id: category for category in categories}
+        # จำนวนรายการ 30 วันล่าสุดของทุกผู้ใช้ — ไว้ดูว่าหมวดไหนใช้จริงก่อนแก้/ลบ
+        since = datetime.now() - timedelta(days=CATEGORY_USAGE_DAYS)
+        uses = dict(
+            session.exec(
+                select(Transactions.category_id, func.count())
+                .where(
+                    col(Transactions.category_id).in_(list(by_id)),
+                    Transactions.transaction_date >= since,
+                )
+                .group_by(Transactions.category_id)
+            ).all()
+        ) if by_id else {}
 
         return [
             {
@@ -70,6 +88,7 @@ class DBManagerCategories:
                 "parent_name": (
                     by_id[category.parent_id].name if category.parent_id in by_id else None
                 ),
+                "uses_30d": uses.get(category.id, 0),
             }
             for category in categories
         ]

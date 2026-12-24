@@ -28,6 +28,8 @@ from model.models import (
 WEB_SESSION_DAYS = 30
 HANDOFF_MINUTES = 10
 HANDOFF_PREFIX = "h."
+# ผู้ใช้ที่ไม่มีรายการเลยในกี่วัน นับว่า "ไม่ใช้งาน" (ตัวกรองหน้า Users ของ admin)
+INACTIVE_DAYS = 14
 
 
 def _hash_token(token: str) -> str:
@@ -36,10 +38,34 @@ def _hash_token(token: str) -> str:
 
 class DBManagerUsers:
     @staticmethod
-    def search_users(session: Session, search: str = None, limit: int = 50, offset: int = 0):
-        """ค้นหาผู้ใช้แบบแบ่งหน้า สำหรับหน้าจัดการผู้ใช้ใน admin console"""
+    def search_users(
+        session: Session,
+        search: str = None,
+        limit: int = 50,
+        offset: int = 0,
+        segment: str = None,
+    ):
+        """ค้นหาผู้ใช้แบบแบ่งหน้า สำหรับหน้าจัดการผู้ใช้ใน admin console
+
+        `segment`: `not_onboarded` / `no_push` (ไม่มีเครื่องที่เปิดแจ้งเตือน) /
+        `inactive` (ไม่มีรายการใน INACTIVE_DAYS วัน) — `counts` คืนจำนวนของทุกตัวกรองไว้ทำป้าย"""
         limit = max(1, min(limit, 200))
+        now = datetime.now()
+        filters = {
+            "not_onboarded": Users.is_onboarded == False,  # noqa: E712
+            "no_push": ~select(PushSubscription.id)
+            .where(PushSubscription.user_id == Users.line_user_id)
+            .exists(),
+            "inactive": ~select(Transactions.id)
+            .where(
+                Transactions.user_id == Users.line_user_id,
+                Transactions.transaction_date >= now - timedelta(days=INACTIVE_DAYS),
+            )
+            .exists(),
+        }
         conditions = []
+        if segment in filters:
+            conditions.append(filters[segment])
         if search:
             conditions.append(
                 or_(
@@ -57,11 +83,53 @@ class DBManagerUsers:
 
         total = session.exec(count_statement).one()
         users = session.exec(statement.offset(offset).limit(limit)).all()
+
+        # ตัวเลขต่อคนของหน้านี้ — query ละครั้งแบบ group by ไม่ยิงทีละคน
+        ids = [user.line_user_id for user in users]
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        push = dict(
+            session.exec(
+                select(PushSubscription.user_id, func.count())
+                .where(col(PushSubscription.user_id).in_(ids))
+                .group_by(PushSubscription.user_id)
+            ).all()
+        ) if ids else {}
+        tx_month = dict(
+            session.exec(
+                select(Transactions.user_id, func.count())
+                .where(
+                    col(Transactions.user_id).in_(ids),
+                    Transactions.transaction_date >= month_start,
+                )
+                .group_by(Transactions.user_id)
+            ).all()
+        ) if ids else {}
+        last_active = dict(
+            session.exec(
+                select(Transactions.user_id, func.max(Transactions.transaction_date))
+                .where(col(Transactions.user_id).in_(ids))
+                .group_by(Transactions.user_id)
+            ).all()
+        ) if ids else {}
+
+        counts = {"all": session.exec(select(func.count()).select_from(Users)).one()}
+        for key, condition in filters.items():
+            counts[key] = session.exec(select(func.count()).select_from(Users).where(condition)).one()
+
         return {
             "total": total,
             "limit": limit,
             "offset": offset,
-            "items": [user.dict() for user in users],
+            "counts": counts,
+            "items": [
+                {
+                    **user.dict(),
+                    "push_devices": push.get(user.line_user_id, 0),
+                    "tx_this_month": tx_month.get(user.line_user_id, 0),
+                    "last_active": last_active.get(user.line_user_id),
+                }
+                for user in users
+            ],
         }
 
     @staticmethod

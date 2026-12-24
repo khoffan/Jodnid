@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 from sqlmodel import Session, col, desc, func, select
 
 from helper.logger import get_logger
-from model.models import SystemLog, Transactions, Users
+from model.models import PushSubscription, SystemLog, Transactions, Users
 
 # ดึงมาอ่านในหน่วยความจำเท่านี้ตอนสรุปเมตริก — payload เป็น JSON column
 # ซึ่ง query เข้าไปข้างในได้ไม่เหมือนกันระหว่าง SQLite กับ Postgres จึงสรุปฝั่ง Python แทน
@@ -23,10 +23,13 @@ class DBManagerMonitoring:
         search: str = None,
         limit: int = 50,
         offset: int = 0,
+        days: int = None,
     ) -> Dict[str, Any]:
-        """ดึง SystemLog แบบแบ่งหน้า พร้อมตัวกรองที่หน้า console ใช้"""
+        """ดึง SystemLog แบบแบ่งหน้า พร้อมตัวกรองที่หน้า console ใช้ (`days` = ย้อนหลังกี่วัน)"""
         limit = max(1, min(limit, 200))
         conditions = []
+        if days:
+            conditions.append(SystemLog.timestamp >= datetime.now() - timedelta(days=days))
         if level:
             conditions.append(SystemLog.level == level.upper())
         if module:
@@ -179,4 +182,80 @@ class DBManagerMonitoring:
             },
             "ocr": DBManagerMonitoring._ocr_metrics(session, since),
             "errors_in_range": errors,
+            "push_devices": scalar(select(func.count()).select_from(PushSubscription)),
+            "daily": DBManagerMonitoring._daily_transactions(session, today_start),
+            "cron": DBManagerMonitoring.get_cron_status(session),
         }
+
+    @staticmethod
+    def _daily_transactions(session: Session, today_start: datetime, days: int = 7) -> List[Dict]:
+        """จำนวนรายการต่อวัน 7 วันล่าสุด แยกจดด้วยข้อความกับสแกนรูป (กราฟหน้า Overview)"""
+        start = today_start - timedelta(days=days - 1)
+        out = [
+            {"date": (start + timedelta(days=i)).date().isoformat(), "text": 0, "scan": 0}
+            for i in range(days)
+        ]
+        index = {row["date"]: row for row in out}
+        try:
+            rows = session.exec(
+                select(Transactions.transaction_date, Transactions.source_type).where(
+                    Transactions.transaction_date >= start
+                )
+            ).all()
+        except Exception as e:
+            get_logger().error(module="db_monitoring", message=f"daily query failed: {e}")
+            return out
+        # นับฝั่ง Python — group by วันที่ เขียนไม่เหมือนกันระหว่าง SQLite กับ Postgres
+        for when, source in rows:
+            row = index.get(when.date().isoformat())
+            if row:
+                row["scan" if "image" in (source or "") else "text"] += 1
+        return out
+
+    # module ที่ cron แต่ละตัว log ตอนจบ (routes/api_cron_v1.py)
+    CRON_MODULES = {
+        "cron_recurring": "/recurring",
+        "cron_sync_budgets": "/sync-budgets",
+        "cron_remind": "/remind-to-record",
+        "cron_budget_forecast": "/budget-forecast",
+        "cron_monthly_summary": "/summary-monthly",
+    }
+
+    @staticmethod
+    def get_cron_status(session: Session) -> List[Dict[str, Any]]:
+        """รอบล่าสุดของแต่ละ cron + จำนวนครั้งที่ถูกเรียกในวันนั้น (เกิน 1 = เรียกซ้ำ เช่น retry ตอน timeout)"""
+        out = []
+        for module, path in DBManagerMonitoring.CRON_MODULES.items():
+            try:
+                last = session.exec(
+                    select(SystemLog)
+                    .where(SystemLog.module == module)
+                    .order_by(desc(SystemLog.timestamp))
+                    .limit(1)
+                ).first()
+                runs_that_day = 0
+                if last:
+                    day = last.timestamp.replace(hour=0, minute=0, second=0, microsecond=0)
+                    runs_that_day = session.exec(
+                        select(func.count())
+                        .select_from(SystemLog)
+                        .where(
+                            SystemLog.module == module,
+                            SystemLog.timestamp >= day,
+                            SystemLog.timestamp < day + timedelta(days=1),
+                        )
+                    ).one()
+            except Exception as e:
+                get_logger().error(module="db_monitoring", message=f"cron status failed: {e}")
+                last, runs_that_day = None, 0
+            out.append(
+                {
+                    "path": path,
+                    "module": module,
+                    "last_run": last.timestamp if last else None,
+                    "message": last.message if last else None,
+                    "level": last.level if last else None,
+                    "runs_that_day": runs_that_day,
+                }
+            )
+        return out

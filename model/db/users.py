@@ -16,6 +16,7 @@ from model.models import (
     LoginHandoff,
     PushSubscription,
     RecurringTransaction,
+    ScanJob,
     SystemLog,
     TempTransactions,
     Transactions,
@@ -372,6 +373,8 @@ class DBManagerUsers:
             counts["temp_transactions"] = wipe(
                 TempTransactions, TempTransactions.user_id == line_user_id
             )
+            # งานสแกนอ้าง attachment → ลบก่อน Attachments
+            counts["scan_jobs"] = wipe(ScanJob, ScanJob.user_id == line_user_id)
             counts["attachments"] = wipe(Attachments, Attachments.user_id == line_user_id)
             counts["budgets"] = wipe(UserBudget, UserBudget.user_id == line_user_id)
             counts["recurring"] = wipe(

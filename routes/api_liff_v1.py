@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -9,7 +10,7 @@ from ai.ocr import extract_text_from_image
 from ai.text_nlp import classify_categories, extract_transactions
 from core.config_settings import settings
 from helper.logger import JodNidLogger
-from helper.notify import send_web_push, send_welcome_push
+from helper.notify import notify_user, send_web_push, send_welcome_push
 from helper.utils import Utilities
 from middleware.line_auth import (
     SESSION_COOKIE,
@@ -25,6 +26,7 @@ from model.db import (
     DBManagerForecast,
     DBManagerPush,
     DBManagerRecurring,
+    DBManagerScanJobs,
     DBManagerTransactions,
     DBManagerUsers,
     build_temp_edit_view,
@@ -155,6 +157,109 @@ def _auto_categorize(
         message=f"จัดหมวด {moved}/{len(item_names)} รายการ",
         user_id=user_id,
     )
+
+
+class ScanFailed(Exception):
+    """อ่านรูปไม่สำเร็จ — status + ข้อความไทยที่แสดงให้ผู้ใช้ (ใช้ทั้งแบบรอผล และแบบงานเบื้องหลัง)"""
+
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code, self.detail = status_code, detail
+
+
+def _validate_scan_upload(logger: JodNidLogger, user_id: str, file: UploadFile) -> tuple[bytes, bytes]:
+    """อ่านไฟล์ที่อัปโหลด + เตรียมรูป (เร็ว ทำใน request) คืน (bytes ต้นฉบับ, รูปที่เตรียมแล้ว)"""
+    image_bytes = file.file.read(MAX_SCAN_BYTES + 1)
+    if len(image_bytes) > MAX_SCAN_BYTES:
+        logger.info(module="web_scan", message="รูปใหญ่เกิน 10 MB", user_id=user_id)
+        raise HTTPException(status_code=413, detail="รูปใหญ่เกิน 10 MB")
+    processed = Utilities.pre_process_image_file(image_bytes)
+    if processed is None:
+        logger.info(
+            module="web_scan",
+            message="ไฟล์ไม่ใช่รูปที่อ่านได้",
+            user_id=user_id,
+            payload={"content_type": file.content_type, "size": len(image_bytes)},
+        )
+        raise HTTPException(status_code=415, detail="ไฟล์นี้ไม่ใช่รูปภาพที่อ่านได้")
+    return image_bytes, processed
+
+
+def _read_receipt(
+    db: Session, logger: JodNidLogger, user_id: str, image_bytes: bytes, processed: bytes
+) -> tuple[dict, str | None]:
+    """OCR + สกัดรายการ + เก็บรูป + เช็คสลิปซ้ำ (ยังไม่บันทึกรายการ) คืน (ผลสำหรับหน้าตรวจ, attachment_id)"""
+    image_id = f"web-{uuid.uuid4()}"
+    ocr = extract_text_from_image(
+        processed,
+        f"{image_id}.jpg",
+        settings.TYPHOON_API_KEY,
+        user_id=user_id,
+        session=db,
+        logger=logger,
+    )
+    if not ocr.get("success"):
+        raise ScanFailed(422, "อ่านรูปนี้ไม่ได้ ลองใช้รูปใบเสร็จหรือสลิปที่ชัดขึ้น")
+    saved_path = Utilities.save_receipt_image(user_id, image_id, image_bytes)
+    attachment_id = saved_path and DBManagerTransactions.create_attachment_record(
+        db, user_id=user_id, file_path=saved_path
+    )
+    view = build_temp_edit_view(ocr["text"])
+    # ยอดสุทธิของใบ: ใช้ grand_total ที่อ่านได้ ไม่มีก็รวมเอง (ราคาเต็ม − ส่วนลด)
+    try:
+        net = float(view["grand_total"])
+    except (TypeError, ValueError):
+        net = sum(float(i.get("amount") or 0) for i in view["items"]) - sum(
+            float(d["amount"]) for d in view["discounts"]
+        )
+    duplicate = DBManagerTransactions.find_recent_scan_duplicate(db, user_id, net)
+    result = {**view, "attachment_id": attachment_id or None, "possible_duplicate": duplicate}
+    return result, attachment_id or None
+
+
+def _scan_summary(result: dict) -> str:
+    """ข้อความแจ้งเตือนสั้นๆ: "3 รายการ · ฿245" """
+    items = result.get("items") or []
+    try:
+        total = float(result.get("grand_total"))
+    except (TypeError, ValueError):
+        total = sum(float(i.get("amount") or 0) for i in items)
+    return f"{len(items)} รายการ · ฿{total:,.0f}"
+
+
+def _process_scan_job(
+    logger: JodNidLogger, job_id: str, user_id: str, image_bytes: bytes, processed: bytes
+) -> None:
+    """งานเบื้องหลังของ POST /web/scan-jobs — ผู้ใช้ปิดแอปไปแล้วก็ได้ เสร็จแล้วส่ง Web Push"""
+    # รันหลังตอบ request แล้ว session ของ request ปิดไปแล้ว ต้องเปิดเอง
+    with Session(engine) as db:
+        try:
+            result, attachment_id = _read_receipt(db, logger, user_id, image_bytes, processed)
+        except Exception as e:
+            if isinstance(e, ScanFailed):
+                detail = e.detail
+            else:
+                detail = "อ่านสลิปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
+                logger.error(
+                    module="web_scan_job", message=f"scan job failed: {e}", user_id=user_id, exc=e
+                )
+            if DBManagerScanJobs.finish_job(db, job_id, error=detail):
+                notify_user(
+                    db, user_id, title="⚠️ อ่านสลิปไม่สำเร็จ", body=detail, url=f"/add?scan={job_id}"
+                )
+            return
+        # ผู้ใช้กดทิ้งไประหว่างอ่าน = ไม่มีงานแล้ว ไม่ต้องแจ้งเตือน
+        job = DBManagerScanJobs.finish_job(
+            db, job_id, result=jsonable_encoder(result), attachment_id=attachment_id
+        )
+        if job:
+            notify_user(
+                db,
+                user_id,
+                title="🧾 อ่านสลิปเสร็จแล้ว",
+                body=f"{_scan_summary(result)} แตะเพื่อตรวจก่อนบันทึก",
+                url=f"/add?scan={job_id}",
+            )
 
 
 class LiffApi:
@@ -420,9 +525,9 @@ class LiffApi:
                 ],
             }
 
-        # สแกนสลิป/ใบเสร็จบนเว็บ: OCR + สกัดรายการ แต่ยังไม่บันทึก (ผู้ใช้ตรวจก่อนกดบันทึก)
+        # สแกนสลิป/ใบเสร็จบนเว็บ แบบรอผลใน request เดียว — เก็บไว้ให้หน้าเว็บเวอร์ชันเก่า (PWA ที่ยังไม่อัปเดต)
+        # หน้าเว็บปัจจุบันใช้ /web/scan-jobs (ปิดแอปได้ระหว่างอ่าน)
         # (def ธรรมดา → รันใน threadpool ไม่บล็อก event loop ระหว่าง OCR)
-        # shortcut: ทำจบใน request เดียว ถ้า OCR ช้าเกิน timeout ของ host ให้เปลี่ยนเป็น job + poll
         @router.post("/web/transaction/scan")
         def scan_web_receipt(
             file: UploadFile = File(...),
@@ -431,48 +536,54 @@ class LiffApi:
         ):
             user_id = ensure_same_user(user)
             ensure_feature("is_ocr_active")
-            image_bytes = file.file.read(MAX_SCAN_BYTES + 1)
-            if len(image_bytes) > MAX_SCAN_BYTES:
-                logger.info(module="web_scan", message="รูปใหญ่เกิน 10 MB", user_id=user_id)
-                raise HTTPException(status_code=413, detail="รูปใหญ่เกิน 10 MB")
-            processed = Utilities.pre_process_image_file(image_bytes)
-            if processed is None:
-                logger.info(
-                    module="web_scan",
-                    message="ไฟล์ไม่ใช่รูปที่อ่านได้",
-                    user_id=user_id,
-                    payload={"content_type": file.content_type, "size": len(image_bytes)},
-                )
-                raise HTTPException(status_code=415, detail="ไฟล์นี้ไม่ใช่รูปภาพที่อ่านได้")
-
-            image_id = f"web-{uuid.uuid4()}"
-            ocr = extract_text_from_image(
-                processed,
-                f"{image_id}.jpg",
-                settings.TYPHOON_API_KEY,
-                user_id=user_id,
-                session=db,
-                logger=logger,
-            )
-            if not ocr.get("success"):
-                raise HTTPException(
-                    status_code=422,
-                    detail="อ่านรูปนี้ไม่ได้ ลองใช้รูปใบเสร็จหรือสลิปที่ชัดขึ้น",
-                )
-            saved_path = Utilities.save_receipt_image(user_id, image_id, image_bytes)
-            attachment_id = saved_path and DBManagerTransactions.create_attachment_record(
-                db, user_id=user_id, file_path=saved_path
-            )
-            view = build_temp_edit_view(ocr["text"])
-            # ยอดสุทธิของใบ: ใช้ grand_total ที่อ่านได้ ไม่มีก็รวมเอง (ราคาเต็ม − ส่วนลด)
+            image_bytes, processed = _validate_scan_upload(logger, user_id, file)
             try:
-                net = float(view["grand_total"])
-            except (TypeError, ValueError):
-                net = sum(float(i.get("amount") or 0) for i in view["items"]) - sum(
-                    float(d["amount"]) for d in view["discounts"]
-                )
-            duplicate = DBManagerTransactions.find_recent_scan_duplicate(db, user_id, net)
-            return {**view, "attachment_id": attachment_id, "possible_duplicate": duplicate}
+                result, _ = _read_receipt(db, logger, user_id, image_bytes, processed)
+            except ScanFailed as e:
+                raise HTTPException(status_code=e.status_code, detail=e.detail)
+            return result
+
+        # --- สแกนแบบงานเบื้องหลัง: ตอบทันทีหลังรับรูป → อ่านต่อเบื้องหลัง → เสร็จแล้ว Web Push ---
+        # ผลยังไม่ใช่รายการ (ไม่ตัดงบ) จนกว่าผู้ใช้ตรวจแล้วกดบันทึกผ่าน /web/transaction/add ตามเดิม
+        @router.post("/web/scan-jobs", status_code=status.HTTP_202_ACCEPTED)
+        def create_scan_job(
+            background_tasks: BackgroundTasks,
+            file: UploadFile = File(...),
+            user: dict = Depends(get_current_user),
+            db: Session = Depends(get_session),
+        ):
+            user_id = ensure_same_user(user)
+            ensure_feature("is_ocr_active")
+            # ตรวจไฟล์ใน request (เร็ว) — ไฟล์เสียแจ้งทันที ไม่ต้องรอแจ้งเตือน
+            image_bytes, processed = _validate_scan_upload(logger, user_id, file)
+            job = DBManagerScanJobs.create_job(db, user_id)
+            background_tasks.add_task(
+                _process_scan_job, logger, job.id, user_id, image_bytes, processed
+            )
+            return {"id": job.id, "status": job.status}
+
+        @router.get("/web/scan-jobs")
+        def list_scan_jobs(user: dict = Depends(get_current_user), db: Session = Depends(get_session)):
+            user_id = ensure_same_user(user)
+            return {"items": DBManagerScanJobs.list_jobs(db, user_id)}
+
+        @router.get("/web/scan-jobs/{job_id}")
+        def get_scan_job(
+            job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_session)
+        ):
+            user_id = ensure_same_user(user)
+            job = DBManagerScanJobs.get_job(db, user_id, job_id)
+            if not job:
+                raise HTTPException(status_code=404, detail="ไม่พบสลิปนี้ อาจถูกบันทึกหรือลบไปแล้ว")
+            return job
+
+        # บันทึกเสร็จ / กดทิ้ง — หน้าเว็บเรียกหลัง /web/transaction/add สำเร็จ
+        @router.delete("/web/scan-jobs/{job_id}")
+        def delete_scan_job(
+            job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_session)
+        ):
+            user_id = ensure_same_user(user)
+            return {"success": DBManagerScanJobs.delete_job(db, user_id, job_id)}
 
         # --- Web Push: public key ไม่ใช่ความลับ ส่งจาก backend แทน VITE_* จะได้มีที่ตั้งค่าที่เดียว ---
         @router.get("/web/push/key")

@@ -85,6 +85,20 @@ class Attachments(SQLModel, table=True):
     temp_transaction: Optional["TempTransactions"] = Relationship(back_populates="attachment")
 
 
+# --- สแกนสลิปแบบงานเบื้องหลัง: ส่งรูปแล้วปิดแอปได้ อ่านเสร็จแล้วแจ้งเตือน กลับมาตรวจทีหลัง ---
+# ยังไม่ใช่รายการ (ไม่ตัดงบ) จนกว่าผู้ใช้ตรวจแล้วกดบันทึก — ลบทิ้งหลังบันทึก / ผู้ใช้กดทิ้ง / เก่าเกิน 7 วัน
+class ScanJob(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    status: str = Field(default="processing")  # processing | done | failed
+    attachment_id: Optional[str] = Field(default=None, foreign_key="attachments.id")
+    # ผลแบบเดียวกับที่ POST /web/transaction/scan คืน (items, discounts, grand_total, possible_duplicate ...)
+    result: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
+    error: Optional[str] = Field(default=None)  # ข้อความไทยที่แสดงให้ผู้ใช้
+    created_at: datetime = Field(default_factory=datetime.now)
+    finished_at: Optional[datetime] = Field(default=None)
+
+
 # --- 3. ตาราง Categories ---
 class Categories(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)

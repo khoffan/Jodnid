@@ -20,6 +20,7 @@ from model.db.forecast import DBManagerForecast
 from model.db.monitoring import DBManagerMonitoring
 from model.db.push import DBManagerPush
 from model.db.recurring import DBManagerRecurring
+from model.db.scan_jobs import DBManagerScanJobs
 from model.db.transactions import DBManagerTransactions
 from model.db.users import DBManagerUsers
 
@@ -34,6 +35,7 @@ __all__ = [
     "DBManagerMonitoring",
     "DBManagerPush",
     "DBManagerRecurring",
+    "DBManagerScanJobs",
     "DBManagerTransactions",
     "DBManagerUsers",
     "merge_edit_discounts",

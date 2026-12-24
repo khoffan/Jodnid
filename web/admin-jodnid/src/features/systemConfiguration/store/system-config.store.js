@@ -11,8 +11,21 @@ const failed = (response, fallback) =>
 const useConfigStore = create((set, get) => ({
   configs: [],
   status: null,
+  // การกระทำล่าสุดของ admin (SystemLog module admin_audit) — แผง "ประวัติการแก้ไข"
+  audit: null,
   isLoading: false,
   error: null,
+
+  fetchAudit: async () => {
+    try {
+      const response = await api.get("/api/administrator/logs", {
+        params: { module: "admin_audit", limit: 6 },
+      });
+      set({ audit: response.data.data.items });
+    } catch {
+      set({ audit: [] });
+    }
+  },
 
   // Action: ดึงข้อมูลจาก API
   fetchConfigs: async () => {

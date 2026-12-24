@@ -188,6 +188,7 @@ class AdministratorAPIs:
             search: str = None,
             limit: int = 50,
             offset: int = 0,
+            days: int = None,
             db: Session = Depends(get_session),
             user: Administrator = Depends(get_current_user),
         ):
@@ -202,6 +203,7 @@ class AdministratorAPIs:
                     search=search,
                     limit=limit,
                     offset=offset,
+                    days=max(1, min(days, 90)) if days else None,
                 ),
                 "modules": DBManagerMonitoring.get_log_modules(db),
             }
@@ -209,6 +211,7 @@ class AdministratorAPIs:
         @router.get("/users")
         def get_users(
             search: str = None,
+            segment: str = None,
             limit: int = 50,
             offset: int = 0,
             db: Session = Depends(get_session),
@@ -216,7 +219,9 @@ class AdministratorAPIs:
         ):
             return {
                 "success": True,
-                "data": DBManagerUsers.search_users(db, search=search, limit=limit, offset=offset),
+                "data": DBManagerUsers.search_users(
+                    db, search=search, limit=limit, offset=offset, segment=segment
+                ),
             }
 
         @router.post("/users/sync-budgets")

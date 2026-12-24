@@ -12,6 +12,17 @@
 
 ---
 
+## 2026-12-24 (+07) — admin console แบบจอคอมตาม design (Overview / Logs / Users / Configs / Categories / Login)
+
+- `python scripts/verify_pipeline.py` → **ผ่าน 55/55**
+- backend (อ่านอย่างเดียว ไม่แก้ตาราง ไม่ต้อง migration) ทดสอบกับ SQLite: `/metrics` มี `daily` (7 วัน แยกพิมพ์/สแกน),
+  `cron` (รอบล่าสุด + จำนวนครั้งในวันนั้น — 2 รอบ = แจ้งเตือนซ้ำ), `push_devices`; `/users?segment=` (not_onboarded /
+  no_push / inactive) + `counts` + ตัวเลขต่อคน; `/categories` มี `uses_30d`; `/logs?days=`; `/status` มี `latency_ms`
+- Playwright 1440×1000 กับ uvicorn + vite จริง (cookie session ของ admin): ทุกหน้าโหลดได้ ไม่ล้นจอ ไม่มี error / 4xx / 5xx;
+  เลือก log เห็น payload + stack trace, J/K/Esc ทำงาน; ตัวกรองผู้ใช้, ค้นหาจากแถบบน (Ctrl+K) ล้างตัวกรองเดิม,
+  Sync budgets, ลิงก์ "ดู log ของผู้ใช้นี้" กรองตาม user; สลับ kill switch แล้วประวัติการแก้ไขอัปเดต
+- admin lint + build ผ่าน — **ยังไม่ได้ลองบน production** (LINE Login จริง, ข้อมูลจริง)
+
 ## 2026-12-23 (+07) — คำทักทายในหน้า "จด" + แจ้งเตือนต้อนรับตอนเปิดแจ้งเตือนเครื่องใหม่
 
 - `python scripts/verify_pipeline.py` → **ผ่าน 55/55** (หัวข้อ Web Push เพิ่มตรวจ: เครื่องใหม่ / ย้ายบัญชี = เปิดใหม่,

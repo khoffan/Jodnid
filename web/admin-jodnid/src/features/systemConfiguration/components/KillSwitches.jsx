@@ -37,10 +37,10 @@ export const KillSwitches = ({ configs, onToggle }) => {
 
   return (
     <section aria-labelledby="kill-switches" className="space-y-3">
-      <h2 id="kill-switches" className="text-[13px] font-semibold tracking-wide text-muted">
-        KILL SWITCHES
+      <h2 id="kill-switches" className="text-xs font-semibold tracking-[0.08em] text-muted">
+        KILL SWITCHES · กระทบผู้ใช้ทุกคนทันที
       </h2>
-      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
+      <div className="grid gap-4 grid-cols-3">
         {present.map((item) => {
           const on = isTrue(byKey[item.key].value);
           const alarm = item.danger ? on : !on;

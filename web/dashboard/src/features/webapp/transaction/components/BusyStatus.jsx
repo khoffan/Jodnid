@@ -6,7 +6,8 @@ import { Loader2 } from "lucide-react";
 const SHOW_TIMER_AFTER = 3;
 const SLOW_AFTER = 15;
 
-export const BusyStatus = ({ text, startedAt }) => {
+// hint: ข้อความรองที่แสดงตลอด (เช่น สแกนเบื้องหลัง "ปิดแอปได้") แทนคำเตือน "อย่าเพิ่งปิดหน้านี้"
+export const BusyStatus = ({ text, startedAt, hint = null }) => {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -28,7 +29,8 @@ export const BusyStatus = ({ text, startedAt }) => {
           </span>
         )}
       </div>
-      {seconds >= SLOW_AFTER && (
+      {hint && <p className="mt-1 pl-[30px] text-xs text-ink-faint">{hint}</p>}
+      {!hint && seconds >= SLOW_AFTER && (
         <p role="status" className="mt-1 pl-[30px] text-xs text-ink-faint">
           ใช้เวลานานกว่าปกติ ระบบยังทำงานอยู่ อย่าเพิ่งปิดหน้านี้
         </p>

@@ -1444,8 +1444,10 @@ def _():
                 assert DBManagerPush.get_subscriptions(session, "U_A") == [], "410 แล้วไม่ลบ"
                 assert notify.notify_user(session, "U_A", title="t", body="b") is False, "ไม่มีเครื่อง"
                 # เครื่องเดิมเปลี่ยนบัญชี → ย้ายไปเป็นของคนใหม่ ไม่ซ้ำ
-                DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")
-                DBManagerPush.save_subscription(session, "U_B", "https://p/2", "k", "a")
+                assert DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")[1]
+                # กดเปิดซ้ำบนเครื่องเดิม = ไม่ใช่เครื่องใหม่ → ไม่ส่งแจ้งเตือนต้อนรับซ้ำ
+                assert not DBManagerPush.save_subscription(session, "U_A", "https://p/2", "k", "a")[1]
+                assert DBManagerPush.save_subscription(session, "U_B", "https://p/2", "k", "a")[1]
                 assert not DBManagerPush.get_subscriptions(session, "U_A")
                 assert len(DBManagerPush.get_subscriptions(session, "U_B")) == 1
                 assert not DBManagerPush.delete_subscription(session, "https://p/2", "U_A")
@@ -1453,7 +1455,7 @@ def _():
             notify.send_web_push = old_send
     finally:
         pywebpush.requests.post, settings.VAPID_PRIVATE_KEY = old_post, old_key
-    return "ถอดรหัสตรง, 201 ถึง, 410 ลบ subscription, ไม่มีเครื่อง = ไม่ถึง, ย้ายเจ้าของ endpoint"
+    return "ถอดรหัสตรง, 201 ถึง, 410 ลบ subscription, ไม่มีเครื่อง = ไม่ถึง, ย้ายเจ้าของ endpoint, เครื่องใหม่เท่านั้นได้ต้อนรับ"
 
 
 @check("รายการประจำ: จดเมื่อถึงวัน เดือนละครั้ง ไม่จดย้อนตอนสร้าง และลบของคนอื่นไม่ได้")

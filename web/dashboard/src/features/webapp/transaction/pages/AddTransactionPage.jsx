@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Camera, ChevronDown, ImageIcon, Loader2, ScanLine, Share2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
@@ -7,11 +7,13 @@ import { parseQuickLines } from "../quickEntry";
 import { ScanReview } from "../components/ScanReview";
 import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
+import { ScanJobs } from "../components/ScanJobs";
 import { takeSharedImage } from "../../../../common/lib/pwa";
 import { addDays, localDate, money } from "../../../../common/lib/format";
 import { DateField } from "../../../../common/components/DateField";
 import { greeting } from "../../../../common/lib/greeting";
 import { useWebAuthStore } from "../../auth/store/web_auth.store";
+import { useRefreshOnResume } from "../../../../common/lib/useRefreshOnResume";
 
 // ถาม backend ว่า AI จัดหมวดเสร็จหรือยัง ทุก 3 วินาที ไม่เกิน 60 วินาที แล้วโชว์ผลเด่นไว้ 4 วินาที
 const AI_POLL_MS = 3000;
@@ -45,8 +47,18 @@ const toPayload = (item) => ({
 
 export default function AddTransactionPage() {
   const navigate = useNavigate();
-  const { createTransaction, parseQuickText, scanReceipt, undoTransaction, pendingCount } =
-    useWebTransaction();
+  const {
+    createTransaction,
+    parseQuickText,
+    startScanJob,
+    getScanJob,
+    fetchScanJobs,
+    deleteScanJob,
+    scanJobs,
+    undoTransaction,
+    pendingCount,
+  } = useWebTransaction();
+  const [searchParams, setSearchParams] = useSearchParams();
   const amountRef = useRef(null);
   const toastTimer = useRef(null);
   const [categories, setCategories] = useState([]);
@@ -71,10 +83,12 @@ export default function AddTransactionPage() {
   // งานที่กำลังรอ: { source: "quick" | "form" | "scan" | "review", text, short, startedAt }
   // source บอกว่าปุ่มไหนแสดงสถานะ (ปุ่มอื่นแค่ถูกปิดไว้)
   const [busy, setBusy] = useState(null);
-  const isLoading = busy !== null;
+  // งานสแกนที่หน้านี้กำลังรอผล — ระหว่างรอ จดอย่างอื่นต่อได้ (อ่านอยู่ที่ server ไม่ได้ผูกกับหน้านี้)
+  const [waitingJobId, setWaitingJobId] = useState(null);
+  const isLoading = busy !== null && !(busy.source === "scan" && waitingJobId);
   const [pageError, setPageError] = useState("");
   const [toast, setToast] = useState(null); // { text, undoToken }
-  const [scan, setScan] = useState(null); // ผลสแกนที่รอตรวจ
+  const [scan, setScan] = useState(null); // ผลสแกนที่กำลังตรวจ (+ jobId ของงานเบื้องหลัง)
   const scanning = busy?.source === "scan";
   // เปลี่ยนขั้นแต่ไม่เริ่มนับเวลาใหม่ — ผู้ใช้รอทั้งหมดเท่านี้จริง
   const step = (source, text, short) =>
@@ -170,25 +184,91 @@ export default function AddTransactionPage() {
 
   const guessCategory = (name) => history[name.trim().toLowerCase()];
 
+  // เปิดผลของงานที่อ่านเสร็จแล้ว: ไม่มีรายการ / อ่านไม่ได้ = แจ้งแล้วทิ้งงาน, มีรายการ = เปิดหน้าตรวจ
+  const openScanJob = useCallback(
+    (job) => {
+      if (job.status === "failed") {
+        setPageError(job.error || "อ่านรูปไม่สำเร็จ กรุณาลองใหม่");
+        deleteScanJob(job.id);
+      } else if (!job.result?.items?.length) {
+        setPageError("ไม่พบรายการในรูปนี้");
+        deleteScanJob(job.id);
+      } else {
+        setPageError("");
+        setScan({ ...job.result, jobId: job.id });
+      }
+    },
+    [deleteScanJob],
+  );
+
+  // ถามผลทุก 2.5 วิ เฉพาะตอนหน้านี้เปิดอยู่ (ปิดแอป/สลับแอป = หยุดถาม แล้วไปดูผลที่กล่องสลิปรอตรวจทีหลัง)
+  useEffect(() => {
+    if (!waitingJobId) return undefined;
+    let alive = true;
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const job = await getScanJob(waitingJobId);
+      if (!alive || !job || job.status === "processing") return;
+      setWaitingJobId(null);
+      setBusy(null);
+      if (job.status === "gone") fetchScanJobs();
+      else openScanJob(job);
+    }, 2500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [waitingJobId, getScanJob, fetchScanJobs, openScanJob]);
+
   const handleScan = useCallback(async (file) => {
     if (!file) return;
     setPageError("");
     setScan(null);
     setToast(null);
     step("scan", "📤 กำลังส่งรูป...");
-    const result = await scanReceipt(file, (progress) =>
-      step(
-        "scan",
-        progress < 1
-          ? `📤 กำลังส่งรูป ${Math.round(progress * 100)}%`
-          : "🔍 กำลังอ่านรูปและแยกรายการ...",
-      ),
+    const result = await startScanJob(file, (progress) =>
+      step("scan", progress < 1 ? `📤 กำลังส่งรูป ${Math.round(progress * 100)}%` : "📤 ส่งรูปแล้ว"),
     );
-    setBusy(null);
-    if (!result.success) setPageError(result.error);
-    else if (result.scan.items.length === 0) setPageError("ไม่พบรายการในรูปนี้");
-    else setScan(result.scan);
-  }, [scanReceipt]);
+    if (!result.success) {
+      setBusy(null);
+      setPageError(result.error);
+      return;
+    }
+    // รูปถึง server แล้ว — จากนี้ปิดแอปได้ ผลจะรออยู่ในกล่องสลิปรอตรวจ (+ แจ้งเตือน ถ้าเปิดไว้)
+    step("scan", "🔍 กำลังอ่านรูปและแยกรายการ...");
+    setWaitingJobId(result.jobId);
+  }, [startScanJob]);
+
+  // งานสแกนที่ค้าง (อ่านเสร็จระหว่างปิดแอป) + เปิดจากแจ้งเตือน /add?scan=<id>
+  const openFromLink = searchParams.get("scan");
+  useEffect(() => {
+    fetchScanJobs();
+  }, [fetchScanJobs]);
+  useRefreshOnResume(() => fetchScanJobs());
+  // มีงานที่ยังอ่านอยู่ในกล่อง (ส่งจากหน้าที่ปิดไปแล้ว / อีกแท็บ) — ถามรายการใหม่เป็นระยะจนอ่านเสร็จ
+  const otherProcessing = scanJobs.some((job) => job.status === "processing" && job.id !== waitingJobId);
+  useEffect(() => {
+    if (!otherProcessing) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") fetchScanJobs();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [otherProcessing, fetchScanJobs]);
+  useEffect(() => {
+    if (!openFromLink) return;
+    let alive = true;
+    getScanJob(openFromLink).then((job) => {
+      if (!alive || !job) return;
+      setSearchParams({}, { replace: true });
+      if (job.status === "processing") {
+        step("scan", "🔍 กำลังอ่านรูปและแยกรายการ...");
+        setWaitingJobId(job.id);
+      } else if (job.status !== "gone") openScanJob(job);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [openFromLink, getScanJob, openScanJob, setSearchParams]);
 
   // รูปที่แชร์เข้าแอปจากแอปธนาคาร/แกลเลอรี (เก็บโดย sw.js)
   useEffect(() => {
@@ -202,7 +282,16 @@ export default function AddTransactionPage() {
       { attachment_id: scan.attachment_id, discounts },
       "review",
     );
-    if (saved) setScan(null);
+    if (saved) {
+      if (scan.jobId) deleteScanJob(scan.jobId);
+      setScan(null);
+    }
+  };
+
+  // ยกเลิกในหน้าตรวจ = ทิ้งสลิปนี้ (เหมือนเดิมก่อนมีงานเบื้องหลัง)
+  const cancelScan = () => {
+    if (scan?.jobId) deleteScanJob(scan.jobId);
+    setScan(null);
   };
 
   const save = async (items, label, extra = {}, source = "form") => {
@@ -363,6 +452,12 @@ export default function AddTransactionPage() {
 
         <InstallBanner />
 
+        <ScanJobs
+          jobs={scanJobs.filter((job) => job.id !== waitingJobId && job.id !== scan?.jobId)}
+          onOpen={openScanJob}
+          onDiscard={deleteScanJob}
+        />
+
         {/* สแกนสลิป/ใบเสร็จ — ปุ่มกล้อง (capture) แยกจากปุ่มเลือกรูป; จดไปแล้วย่อเหลือแค่ปุ่ม */}
         <section
           aria-labelledby="scan-h"
@@ -438,7 +533,7 @@ export default function AddTransactionPage() {
             saving={busy?.source === "review"}
             error={pageError}
             onSave={handleScanSave}
-            onCancel={() => setScan(null)}
+            onCancel={cancelScan}
           />
         )}
         {!scan && pageError && <p role="alert" className="text-sm text-red-600 mb-4">⚠️ {pageError}</p>}
@@ -729,7 +824,17 @@ export default function AddTransactionPage() {
         </button>
       </main>
 
-      {busy && <BusyStatus text={busy.text} startedAt={busy.startedAt} />}
+      {busy && (
+        <BusyStatus
+          text={busy.text}
+          startedAt={busy.startedAt}
+          hint={
+            busy.source === "scan" && waitingJobId
+              ? "ปิดแอปหรือไปหน้าอื่นได้ อ่านเสร็จแล้วผลจะรออยู่ที่หน้านี้ (และแจ้งเตือน ถ้าเปิดไว้)"
+              : null
+          }
+        />
+      )}
       {!busy && toast && (
         <div
           role="status"

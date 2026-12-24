@@ -75,8 +75,10 @@ npm run build && npm run lint
 `auto_category` → `/add` ให้ AI จัดหมวดเบื้องหลัง (`classify_categories()` → `recategorize_batch()` ย้ายหมวด+งบ
 เฉพาะที่ยังเป็น "อื่นๆ") เพราะ Typhoon ตอบช้า 6–28 วินาที; บรรทัดที่แยกเองไม่ได้ค่อยรอ
 `POST /api/web/transaction/parse` → `extract_transactions()` → `select_billable_items`;
-สแกน `POST /api/web/transaction/scan` → `extract_text_from_image()` → `build_temp_edit_view()` (ยังไม่บันทึก
-แต่เก็บรูปเป็น `Attachments` ไว้ผูกตอนบันทึก); บันทึก `POST /api/web/transaction/add` →
+สแกน `POST /api/web/scan-jobs` ตอบ job id ทันที แล้วอ่านเบื้องหลัง (`_process_scan_job` → `_read_receipt()` →
+`extract_text_from_image()` → `build_temp_edit_view()`) เก็บผลใน `ScanJob` + Web Push "อ่านสลิปเสร็จแล้ว" —
+ผู้ใช้ปิดแอประหว่างอ่านได้ กลับมาตรวจจากกล่อง "สลิปรอตรวจ" ในหน้า จด (ยังไม่บันทึก แต่เก็บรูปเป็น `Attachments`
+ไว้ผูกตอนบันทึก; `POST /api/web/transaction/scan` แบบรอผลยังอยู่ให้ PWA เวอร์ชันเก่า); บันทึก `POST /api/web/transaction/add` →
 `confirm_and_save_transaction()` ตัดงบ + คืน `undo_token` ให้ปุ่มเลิกทำ
 ทั้งสามเรียก `ensure_feature()` ก่อน (สวิตช์ `is_maintenance_mode` / `is_ocr_active` / `is_text_active`
 จาก admin console → 503 ข้อความไทย)

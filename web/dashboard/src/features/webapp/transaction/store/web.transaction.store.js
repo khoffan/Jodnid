@@ -116,6 +116,50 @@ export const useWebTransaction = create((set) => ({
     }
   },
 
+  // --- สแกนแบบงานเบื้องหลัง: ส่งรูปแล้วได้ job id ทันที — อ่านเสร็จแล้วผลรออยู่ที่ server (ปิดแอปได้) ---
+  // scanJobs = งานที่ยังไม่ได้ตรวจ (processing | done | failed) ไว้แสดงกล่อง "สลิปรอตรวจ" ในหน้า จด
+  scanJobs: [],
+
+  startScanJob: async (file, onUploadProgress) => {
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      // instance ตั้ง Content-Type เป็น JSON ไว้ ต้อง override ไม่งั้น axios แปลง FormData เป็น JSON
+      const res = await api.post("/api/web/scan-jobs", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (e) => onUploadProgress?.(e.total ? e.loaded / e.total : 0),
+      });
+      return { success: true, jobId: res.data.id };
+    } catch (error) {
+      return { success: false, error: errorDetail(error, "ส่งรูปไม่สำเร็จ กรุณาลองใหม่") };
+    }
+  },
+
+  getScanJob: async (jobId) => {
+    try {
+      const res = await api.get(`/api/web/scan-jobs/${jobId}`);
+      return res.data;
+    } catch (error) {
+      // 404 = บันทึก/ทิ้งไปแล้ว (เช่น จากอีกเครื่อง); อื่นๆ = เน็ตหลุด ลองถามใหม่รอบหน้า
+      return error.response?.status === 404 ? { status: "gone" } : null;
+    }
+  },
+
+  fetchScanJobs: async () => {
+    try {
+      const res = await api.get("/api/web/scan-jobs");
+      set({ scanJobs: res.data.items });
+    } catch {
+      // ดึงไม่ได้ก็คงรายการเดิมไว้ — ไม่ใช่เหตุให้หน้า จด พัง
+    }
+  },
+
+  // บันทึกแล้ว / กดทิ้ง — เอาออกจากรายการทันที ไม่ต้องรอ server
+  deleteScanJob: async (jobId) => {
+    set((state) => ({ scanJobs: state.scanJobs.filter((job) => job.id !== jobId) }));
+    await api.delete(`/api/web/scan-jobs/${jobId}`).catch(() => {});
+  },
+
   undoTransaction: async (undoToken) => {
     try {
       await api.post("/api/web/transaction/undo", { undo_token: undoToken });
@@ -193,5 +237,5 @@ export const useWebTransaction = create((set) => ({
     return sent;
   },
 
-  reset: () => set({ ...initialState, pendingCount: 0 }),
+  reset: () => set({ ...initialState, pendingCount: 0, scanJobs: [] }),
 }));

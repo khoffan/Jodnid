@@ -1392,6 +1392,81 @@ def _():
     return "ผ่าน 9 กรณี"
 
 
+@check("สแกนเบื้องหลัง: อ่านเสร็จเก็บผล + แจ้งเตือน, พังเก็บข้อความไทย, ของคนอื่นไม่เห็น, ค้างนานตีเป็นไม่สำเร็จ")
+def _():
+    from datetime import datetime, timedelta
+
+    import routes.api_liff_v1 as liff
+    from model.db import DBManagerScanJobs
+    from model.db.scan_jobs import STALE_ERROR
+    from model.models import ScanJob
+
+    class _Logger:
+        def info(self, **_):
+            pass
+
+        def error(self, **_):
+            pass
+
+    pushes = []
+    old = (liff.engine, liff._read_receipt, liff.notify_user)
+    with _sqlite_session() as session:
+        _seed_web_world(session)
+        try:
+            liff.engine = session.get_bind()
+            liff.notify_user = lambda db, uid, **kw: pushes.append((uid, kw["title"], kw["url"]))
+
+            # อ่านสำเร็จ → done + ผลแปลงเป็น JSON ได้ (datetime ใน possible_duplicate) + แจ้งเตือนลิงก์ไปหน้าตรวจ
+            ok = DBManagerScanJobs.create_job(session, "U_A")
+            liff._read_receipt = lambda *a: (
+                {"items": [{"amount": 60}], "grand_total": 60, "possible_duplicate": {"date": datetime.now()}},
+                None,
+            )
+            liff._process_scan_job(_Logger(), ok.id, "U_A", b"x", b"x")
+            job = DBManagerScanJobs.get_job(session, "U_A", ok.id)
+            assert job["status"] == "done" and job["result"]["grand_total"] == 60, job
+            assert isinstance(job["result"]["possible_duplicate"]["date"], str), "datetime ไม่ถูกแปลง"
+            assert pushes[-1] == ("U_A", "🧾 อ่านสลิปเสร็จแล้ว", f"/add?scan={ok.id}"), pushes
+
+            # อ่านไม่ได้ → failed + ข้อความไทยของ ScanFailed, exception อื่น → ข้อความกลาง
+            bad = DBManagerScanJobs.create_job(session, "U_A")
+
+            def _fail(*_a):
+                raise liff.ScanFailed(422, "อ่านรูปนี้ไม่ได้")
+
+            liff._read_receipt = _fail
+            liff._process_scan_job(_Logger(), bad.id, "U_A", b"x", b"x")
+            job = DBManagerScanJobs.get_job(session, "U_A", bad.id)
+            assert job["status"] == "failed" and job["error"] == "อ่านรูปนี้ไม่ได้", job
+            assert pushes[-1][1] == "⚠️ อ่านสลิปไม่สำเร็จ", pushes
+
+            # ผู้ใช้กดทิ้งระหว่างอ่าน → ไม่แจ้งเตือน
+            gone = DBManagerScanJobs.create_job(session, "U_A")
+            assert DBManagerScanJobs.delete_job(session, "U_A", gone.id)
+            n = len(pushes)
+            liff._read_receipt = lambda *a: ({"items": []}, None)
+            liff._process_scan_job(_Logger(), gone.id, "U_A", b"x", b"x")
+            assert len(pushes) == n, "งานที่ถูกทิ้งแล้วยังแจ้งเตือน"
+
+            # ของคนอื่น: อ่าน/ลบไม่ได้ และไม่อยู่ในรายการ
+            assert DBManagerScanJobs.get_job(session, "U_B", ok.id) is None
+            assert not DBManagerScanJobs.delete_job(session, "U_B", ok.id)
+            assert DBManagerScanJobs.list_jobs(session, "U_B") == []
+
+            # ค้าง processing นาน (server restart) → failed, เก่าเกิน 7 วัน → ลบ
+            stale = ScanJob(user_id="U_A", created_at=datetime.now() - timedelta(minutes=30))
+            old_job = ScanJob(user_id="U_A", status="done", created_at=datetime.now() - timedelta(days=8))
+            session.add_all([stale, old_job])
+            session.commit()
+            stale_id, old_id = stale.id, old_job.id
+            ids = {j["id"]: j for j in DBManagerScanJobs.list_jobs(session, "U_A")}
+            assert ids[stale_id]["status"] == "failed" and ids[stale_id]["error"] == STALE_ERROR
+            assert old_id not in ids, "งานเก่าเกิน 7 วันไม่ถูกลบ"
+        finally:
+            liff.engine, liff._read_receipt, liff.notify_user = old
+    return "done/failed/ทิ้งแล้วไม่แจ้ง/กันคนอื่น/ค้างนาน/หมดอายุ"
+
+
 @check("Web Push: payload เข้ารหัสแล้วผู้รับถอดได้ตรง, 410 ลบ subscription, ไม่มีเครื่อง = ไม่ถึง")
 def _():
     import base64
@@ -1894,6 +1969,8 @@ def _():
                 )
             )
             s.add(m.PushSubscription(user_id=uid, endpoint=f"e{uid}", p256dh="p", auth="a"))
+            # งานสแกนอ้าง attachment — ถ้าลบ Attachments ก่อนจะชน foreign key
+            s.add(m.ScanJob(user_id=uid, status="done", attachment_id=att.id, result={"items": []}))
             s.add(m.SystemLog(level="INFO", module="ocr_pipeline", message="m", user_id=uid))
             s.add(
                 m.LoginHandoff(

@@ -12,6 +12,19 @@
 
 ---
 
+## 2026-12-24 (+07) — สแกนสลิปแบบงานเบื้องหลัง (ปิดแอปได้ระหว่างอ่าน)
+
+- ตารางใหม่ `ScanJob` + migration `c4d8e2a6f1b3` — ทดสอบ upgrade/downgrade บน SQLite ที่มีตารางอื่นครบ:
+  คอลัมน์ตรงกับ model (`compare_metadata` ไม่มีความต่าง), downgrade ลบตารางได้
+  (รัน `alembic upgrade head` ทั้งสายที่นี่ไม่ได้ เพราะ `migrations/env.py` และ revision เก่าบางตัวไม่ได้อยู่ใน repo)
+- `python scripts/verify_pipeline.py` → **ผ่าน 56/56** (หัวข้อใหม่: อ่านเสร็จเก็บผล + แจ้งเตือนลิงก์ `/add?scan=`,
+  อ่านไม่ได้เก็บข้อความไทย, ทิ้งระหว่างอ่านไม่แจ้งเตือน, ของคนอื่นอ่าน/ลบไม่ได้, ค้าง processing เกิน 5 นาทีเป็น failed,
+  เก่าเกิน 7 วันถูกลบ; หัวข้อลบบัญชีเพิ่ม `ScanJob` ที่อ้าง attachment)
+- Playwright (iPhone 13) กับ backend จริง + OCR/AI จำลอง (อ่าน 4 วิ): รอในหน้า → หน้าตรวจเปิดเอง → บันทึก
+  (2 รายการ web_image ผูกรูป) งานหายจาก server; ส่งรูปแล้วออกจากหน้า → กลับมาเห็น "สลิปรอตรวจ" → ตรวจ → ยกเลิก = ทิ้ง;
+  อ่านไม่ได้ขึ้นข้อความไทยและทิ้งงาน; เปิด `/add?scan=<id>` เปิดหน้าตรวจตรง; ระหว่างรออ่านพิมพ์จดอย่างอื่นได้;
+  ไม่มี error / 4xx / 5xx — **ยังไม่ได้ลองกับ Typhoon จริง และ Web Push จริงถึงเครื่อง**
+
 ## 2026-12-24 (+07) — admin console แบบจอคอมตาม design (Overview / Logs / Users / Configs / Categories / Login)
 
 - `python scripts/verify_pipeline.py` → **ผ่าน 55/55**

@@ -12,6 +12,13 @@
 
 ---
 
+## 2026-12-27 (+07) — ขั้น 3b: ลบ `administrator.uid` / `phone` (ของเดิมสมัย Firebase)
+
+- migration `f3a9c1e5b7d2` บน DB local: upgrade → downgrade → upgrade ผ่าน, `compare_metadata` เหลือแค่ 3 จุด
+  nullable เดิม (`transactions.is_confirmed`, `users.use_bypass_mode`, `users.is_onboarded` — เหมือนบน prod)
+- `python scripts/verify_pipeline.py` → **ผ่าน 57/57**
+- `scripts/seed_admin.py --list` ทำงานได้หลังลบคอลัมน์
+
 ## 2026-12-26 — admin จัดลำดับหมวดหมู่ + ตัวเลือกไอคอน
 
 - `python scripts/verify_pipeline.py` → ผ่าน 57/57 (เพิ่มหัวข้อ "admin จัดลำดับหมวดส่วนกลาง")

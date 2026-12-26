@@ -237,12 +237,9 @@ class Role(SQLModel, table=True):
 
 class Administrator(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
-    # uid / phone = ของเดิมสมัย Firebase ไม่มีโค้ดใช้แล้ว (รอ migration ลบ — ขั้น 3b ใน admin-line-login-spec)
-    uid: Optional[str] = Field(default=None, index=True, unique=True)
     line_user_id: Optional[str] = Field(default=None, index=True, unique=True)
     email: Optional[str] = Field(default=None, index=True, unique=True)
     name: Optional[str] = Field(default=None)
-    phone: Optional[str] = Field(default=None)
     profile: Optional[str] = Field(default=None)
     is_active: bool = Field(default=True)
     role_id: Optional[int] = Field(default=None, foreign_key="role.id")

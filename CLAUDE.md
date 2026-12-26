@@ -168,6 +168,8 @@ npm run build && npm run lint
   false negative และ request ทิ้งได้ในตัวเดียว
 - **หมวดหมู่ใหม่** → เพิ่มแถวในตาราง `Categories` (`user_id IS NULL` = global, มี `user_id` = ของผู้ใช้คนนั้น)
   prompt จะดึงไปเองผ่าน `generate_system_prompt_categories()`
+  ลำดับที่ผู้ใช้/AI เห็นมาจาก `sort_order` (ในกลุ่มพี่น้องเดียวกัน) — query ที่คืนรายการหมวดให้ผู้ใช้ต้อง
+  `order_by(sort_order, id)` และจัดลำดับผ่าน `reorder_global_categories()` (ปุ่มลูกศรในหน้า Categories ของ admin)
 
 ### ❌ ห้าม
 

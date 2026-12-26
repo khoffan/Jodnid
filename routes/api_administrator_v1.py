@@ -272,6 +272,26 @@ class AdministratorAPIs:
             )
             return result
 
+        @router.post("/categories/reorder")
+        def reorder_global_categories(
+            data: dict,
+            db: Session = Depends(get_session),
+            user: Administrator = Depends(require_role(ROLE_ADMIN)),
+        ):
+            ordered_ids = data.get("ordered_ids")
+            if not isinstance(ordered_ids, list) or not all(
+                isinstance(i, int) for i in ordered_ids
+            ):
+                raise HTTPException(status_code=400, detail="ordered_ids ต้องเป็นรายการตัวเลข")
+            result = DBManagerCategories.reorder_global_categories(db, ordered_ids)
+            audit_log(
+                logger,
+                user,
+                "reorder_global_categories",
+                {"ordered_ids": ordered_ids, "success": _succeeded(result)},
+            )
+            return result
+
         @router.patch("/categories/{category_id}")
         def update_global_category(
             category_id: int,

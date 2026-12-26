@@ -873,6 +873,29 @@ def _():
     return "ส่วนกลาง + ของ A"
 
 
+@check("admin จัดลำดับหมวดส่วนกลาง: ต่อท้ายตอนสร้าง, reorder ได้เฉพาะพี่น้องครบชุด")
+def _():
+    from model.db import DBManagerCategories
+
+    with _sqlite_session() as s:
+        ids = [DBManagerCategories.create_global_category(s, n)["data"]["id"]
+               for n in ("ก", "ข", "ค")]
+        kid = DBManagerCategories.create_global_category(s, "ย่อย", parent_id=ids[0])["data"]["id"]
+        names = [c["name"] for c in DBManagerCategories.get_global_categories(s)
+                 if c["parent_id"] is None]
+        assert names == ["ก", "ข", "ค"], f"สร้างใหม่ไม่ต่อท้าย: {names}"
+
+        bad = [ids[:2], [ids[0], kid], ids + [ids[0]], [*ids, 999]]
+        results = [DBManagerCategories.reorder_global_categories(s, b)["success"] for b in bad]
+        assert not any(results), f"reorder ผิดชุดแต่ผ่าน: {results}"
+
+        ok = DBManagerCategories.reorder_global_categories(s, [ids[2], ids[0], ids[1]])
+        assert ok["success"], ok
+        names = [c.name for c in DBManagerCategories.get_user_parent_categories(s, "U_A")]
+    assert names == ["ค", "ก", "ข"], f"ลำดับที่ผู้ใช้เห็นไม่ตาม: {names}"
+    return "ค, ก, ข"
+
+
 @check("ข้อมูล temp สำหรับหน้าแก้ไข คืนเฉพาะบรรทัดที่จะบันทึก + ยอดสุทธิ")
 def _():
     from model.db import build_temp_edit_view

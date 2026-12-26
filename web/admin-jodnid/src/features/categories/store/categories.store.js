@@ -42,6 +42,22 @@ const useCategoriesStore = create((set, get) => ({
     }
   },
 
+  // ordered_ids = หมวดพี่น้อง (หมวดแม่เดียวกัน) ครบทุกตัว เรียงตามลำดับใหม่
+  reorderCategories: async (orderedIds) => {
+    try {
+      const response = await api.post("/api/administrator/categories/reorder", {
+        ordered_ids: orderedIds,
+      });
+      if (!response.data.success) {
+        return { success: false, error: response.data.message ?? "จัดลำดับไม่สำเร็จ" };
+      }
+      await get().fetchCategories();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: errorMessage(err, "ไม่สำเร็จ") };
+    }
+  },
+
   deleteCategory: async (id) => {
     try {
       const response = await api.delete(`/api/administrator/categories/${id}`);

@@ -1,4 +1,4 @@
-// แยกข้อความพิมพ์เร็ว: "ค่าข้าว 60", "60 ค่าข้าว", "+25000 เงินเดือน" (ขึ้นต้น + = รายรับ)
+// แยกข้อความพิมพ์เร็ว: "ค่าข้าว 60", "60 ค่าข้าว", "+25000 โบนัส" (ขึ้นต้น + = รายรับ, "เงินเดือน" = รายรับเสมอ)
 // บรรทัดเดียวมีหลายรายการต่อกันได้เช่น "ค่าข้าว 110 ชาเย็น 35 ค่าน้ำ 38"
 // shortcut: ชื่อที่มีตัวเลขคั่นกลาง ("ข้าว 2 จาน 100") จะถูกแยกเป็น 2 รายการ — ถ้าเจอบ่อยค่อยส่งให้ LLM ฝั่ง backend แยกแทน
 const AMOUNT = "฿?([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:บาท|฿)?";
@@ -7,6 +7,11 @@ const AMOUNT_FIRST = new RegExp(`^${AMOUNT}\\s+(.+)$`);
 const PAIR = new RegExp(`(\\S.*?)\\s+${AMOUNT}(?=\\s|$)`, "g");
 
 const toAmount = (text) => parseFloat(text.replace(/,/g, ""));
+
+// ชื่อรายการที่เป็นรายรับแน่ๆ แม้ไม่ได้ขึ้นต้นด้วย "+" (LLM รู้จักแค่รายจ่าย จึงต้องจับในเครื่อง)
+const INCOME_WORDS = /เงินเดือน/;
+// บรรทัดรายรับ = ขึ้นต้น "+" หรือมีคำรายรับ → แยกในเครื่องเสมอ ไม่ส่ง LLM
+export const isIncomeLine = (line) => line.startsWith("+") || INCOME_WORDS.test(line);
 
 // คืน [{note, amount}] หรือ null ถ้ามีส่วนที่อ่านไม่ออกเหลืออยู่
 const parseLine = (line) => {
@@ -34,7 +39,9 @@ export const parseQuickLines = (text) => {
       invalid.push(raw.trim());
       continue;
     }
-    for (const i of parsed) items.push({ ...i, type: income ? "income" : "expense" });
+    for (const i of parsed) {
+      items.push({ ...i, type: income || INCOME_WORDS.test(i.note) ? "income" : "expense" });
+    }
   }
   return { items, invalid };
 };

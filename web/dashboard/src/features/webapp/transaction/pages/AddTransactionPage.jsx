@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Camera, ChevronDown, ImageIcon, Loader2, ScanLine, Share2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
-import { parseQuickLines } from "../quickEntry";
+import { isIncomeLine, parseQuickLines } from "../quickEntry";
 import { ScanReview } from "../components/ScanReview";
 import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
@@ -351,10 +351,14 @@ export default function AddTransactionPage() {
     if (isLoading) return;
     setPageError("");
     const lines = quickText.split("\n").map((l) => l.trim()).filter(Boolean);
-    const expenseText = lines.filter((l) => !l.startsWith("+")).join("\n");
+    const expenseText = lines.filter((l) => !isIncomeLine(l)).join("\n");
     const local = parseQuickLines(quickText);
     const withGuess = (i) => {
-      const guessed = guessCategory(i.note);
+      let guessed = guessCategory(i.note);
+      // รายรับไม่มี AI จัดหมวดให้ → ชื่อรายการมีชื่อหมวด (เช่น "เงินเดือน") ใช้หมวดนั้น แทน "อื่นๆ"
+      if (i.type === "income" && (!guessed || guessed === "อื่นๆ")) {
+        guessed = categories.find((c) => c.name !== "อื่นๆ" && i.note.includes(c.name))?.name || guessed;
+      }
       // รายจ่ายชื่อใหม่ → บันทึกเป็น "อื่นๆ" ไปก่อน แล้ว backend ให้ AI จัดหมวดเบื้องหลัง
       // (Typhoon ตอบช้า 6–28 วินาที ไม่ให้ผู้ใช้นั่งรอ) — รายรับ AI ไม่รู้จัก ไม่ส่ง
       return {
@@ -367,13 +371,13 @@ export default function AddTransactionPage() {
 
     let items = null;
     // แยกในเครื่องได้ทุกบรรทัด → บันทึกเลย; มีบรรทัดอ่านไม่ออกค่อยรอ LLM แยกให้
-    // LLM รู้จักแค่รายจ่าย → บรรทัด "+" (รายรับ) แยกในเครื่องเสมอ
+    // LLM รู้จักแค่รายจ่าย → บรรทัดรายรับ ("+" หรือ "เงินเดือน") แยกในเครื่องเสมอ
     const allParsed = local.invalid.length === 0 && local.items.length > 0;
     if (expenseText && !allParsed) {
       setToast(null);
       step("quick", "🤖 กำลังแยกรายการและเลือกหมวด...", "วิเคราะห์");
       const ai = await parseQuickText(expenseText);
-      const income = parseQuickLines(lines.filter((l) => l.startsWith("+")).join("\n"));
+      const income = parseQuickLines(lines.filter(isIncomeLine).join("\n"));
       if (ai.success && ai.items.length > 0 && income.invalid.length === 0) {
         items = [
           ...ai.items.map((i) => ({ ...i, type: "expense", date: localDate() })),

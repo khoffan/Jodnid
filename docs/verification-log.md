@@ -12,6 +12,13 @@
 
 ---
 
+## 2026-12-26 — admin จัดลำดับหมวดหมู่ + ตัวเลือกไอคอน
+
+- `python scripts/verify_pipeline.py` → ผ่าน 57/57 (เพิ่มหัวข้อ "admin จัดลำดับหมวดส่วนกลาง")
+- migration `e7b2d4f8a1c5` ทดลองบน SQLite: เพิ่มคอลัมน์ + backfill `sort_order = id` ถูกต้อง
+- admin `npm run lint`/`build` ผ่าน, ทดสอบหน้า Categories ด้วย Playwright (mock API): ลูกศรส่ง
+  `ordered_ids` ครบกลุ่มพี่น้อง, ปุ่มบนสุด/ล่างสุดถูกปิด, เลือกไอคอนจากตารางและวางเองได้
+
 ## 2026-12-24 (+07) — สแกนสลิปแบบงานเบื้องหลัง (ปิดแอปได้ระหว่างอ่าน)
 
 - ตารางใหม่ `ScanJob` + migration `c4d8e2a6f1b3` — ทดสอบ upgrade/downgrade บน SQLite ที่มีตารางอื่นครบ:

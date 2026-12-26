@@ -1,10 +1,20 @@
 import { useEffect, useState } from "react";
-import { Info, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Pencil, Trash2 } from "lucide-react";
 import useCategoriesStore from "../store/categories.store";
 import { Alert, Card, EmptyRow, PageHeader } from "../../../common/components/ui";
 import { btn, field, labelText } from "../../../common/lib/classes";
 
 const EMPTY_FORM = { name: "", icon: "📁", parent_id: "" };
+
+// ไอคอนให้กดเลือก จัดกลุ่มตามหมวดที่พบบ่อย — ตัวอื่นยังวางเองได้ในช่องด้านล่าง
+const ICON_GROUPS = [
+  { label: "กิน", icons: ["🍜", "🍚", "🍔", "🍕", "☕", "🧋", "🍺", "🛒"] },
+  { label: "เดินทาง", icons: ["🚗", "🛵", "🚌", "🚆", "✈️", "⛽", "🅿️", "🚕"] },
+  { label: "บ้าน", icons: ["🏠", "💡", "💧", "📶", "📱", "🧺", "🛋️", "🔧"] },
+  { label: "ช้อป/ส่วนตัว", icons: ["🛍️", "👕", "💄", "💇", "🎁", "🐶", "👶", "📦"] },
+  { label: "สุขภาพ/เรียน/บันเทิง", icons: ["💊", "🏥", "🏋️", "📚", "🎓", "🎬", "🎮", "🎵"] },
+  { label: "การเงิน", icons: ["💰", "💳", "🏦", "📈", "🧾", "💸", "🙏", "📁"] },
+];
 
 // เรียงเป็นต้นไม้: หมวดแม่ ตามด้วยหมวดย่อยของมัน — หมวดย่อยที่หาแม่ไม่เจอไปต่อท้าย
 const toTree = (categories) => {
@@ -23,11 +33,21 @@ const toTree = (categories) => {
 };
 
 export const CategoriesPage = () => {
-  const { categories, isLoading, error, fetchCategories, createCategory, updateCategory, deleteCategory } =
-    useCategoriesStore();
+  const {
+    categories,
+    isLoading,
+    error,
+    fetchCategories,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    reorderCategories,
+  } = useCategoriesStore();
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [movingId, setMovingId] = useState(null);
+  const [showIcons, setShowIcons] = useState(false);
   // ผลของการกระทำล่าสุด แสดงในหน้าแทน alert()
   const [notice, setNotice] = useState(null);
 
@@ -40,6 +60,26 @@ export const CategoriesPage = () => {
   const resetForm = () => {
     setForm(EMPTY_FORM);
     setEditingId(null);
+    setShowIcons(false);
+  };
+
+  // หมวดที่อยู่ใต้หมวดแม่เดียวกัน เรียงตามที่ API ส่งมา (sort_order)
+  const siblingsOf = (category) =>
+    categories.filter((other) => (other.parent_id ?? null) === (category.parent_id ?? null));
+
+  const handleMove = async (category, step) => {
+    const ids = siblingsOf(category).map((other) => other.id);
+    const from = ids.indexOf(category.id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    setNotice(null);
+    setMovingId(category.id);
+    const result = await reorderCategories(ids);
+    setMovingId(null);
+    if (!result.success) {
+      setNotice({ tone: "error", title: "จัดลำดับไม่สำเร็จ", text: result.error });
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -64,6 +104,7 @@ export const CategoriesPage = () => {
   const handleEdit = (category) => {
     setDeletingId(null);
     setEditingId(category.id);
+    setShowIcons(false);
     setForm({ name: category.name, icon: category.icon ?? "📁", parent_id: "" });
   };
 
@@ -134,6 +175,35 @@ export const CategoriesPage = () => {
                     <span className="w-28 text-right text-xs text-muted tabular-nums">
                       ใช้ {(category.uses_30d ?? 0).toLocaleString("th-TH")} รายการ
                     </span>
+                    {(() => {
+                      const siblings = siblingsOf(category);
+                      const index = siblings.findIndex((other) => other.id === category.id);
+                      const busy = movingId !== null;
+                      return (
+                        <div className="flex">
+                          <button
+                            type="button"
+                            onClick={() => handleMove(category, -1)}
+                            disabled={busy || index <= 0}
+                            aria-label={`Move ${category.name} up`}
+                            title="เลื่อนขึ้น"
+                            className={`${btn.icon} disabled:opacity-30 disabled:cursor-not-allowed`}
+                          >
+                            <ChevronUp size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMove(category, 1)}
+                            disabled={busy || index === siblings.length - 1}
+                            aria-label={`Move ${category.name} down`}
+                            title="เลื่อนลง"
+                            className={`${btn.icon} disabled:opacity-30 disabled:cursor-not-allowed`}
+                          >
+                            <ChevronDown size={15} />
+                          </button>
+                        </div>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleEdit(category)}
@@ -192,15 +262,19 @@ export const CategoriesPage = () => {
             </div>
 
             <div className="flex gap-3">
-              <label className="w-[76px] space-y-1.5">
+              <div className="w-[76px] space-y-1.5">
                 <span className={labelText}>ไอคอน</span>
-                <input
-                  value={form.icon}
-                  onChange={(e) => setForm({ ...form, icon: e.target.value })}
-                  className={`${field} text-center text-xl px-1`}
-                  maxLength={4}
-                />
-              </label>
+                <button
+                  type="button"
+                  onClick={() => setShowIcons((open) => !open)}
+                  aria-expanded={showIcons}
+                  aria-controls="icon-picker"
+                  aria-label="เลือกไอคอน"
+                  className={`${field} text-center text-xl px-1 ${showIcons ? "ring-2 ring-brand" : ""}`}
+                >
+                  {form.icon || "📁"}
+                </button>
+              </div>
               <label className="flex-1 min-w-0 space-y-1.5">
                 <span className={labelText}>ชื่อหมวดหมู่</span>
                 <input
@@ -212,6 +286,45 @@ export const CategoriesPage = () => {
                 />
               </label>
             </div>
+
+            {showIcons && (
+              <div id="icon-picker" className="rounded-[10px] border border-line-soft p-3 space-y-2.5">
+                {ICON_GROUPS.map((group) => (
+                  <div key={group.label}>
+                    <p className="text-[11px] text-muted mb-1">{group.label}</p>
+                    <div className="grid grid-cols-8 gap-1">
+                      {group.icons.map((icon) => (
+                        <button
+                          key={icon}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, icon });
+                            setShowIcons(false);
+                          }}
+                          aria-label={`ใช้ไอคอน ${icon}`}
+                          aria-pressed={form.icon === icon}
+                          className={`h-8 rounded-md text-lg hover:bg-surface-soft ${
+                            form.icon === icon ? "bg-brand-soft ring-1 ring-brand" : ""
+                          }`}
+                        >
+                          {icon}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <label className="flex items-center gap-2 pt-1 border-t border-line-soft">
+                  <span className="text-xs text-muted shrink-0 pt-2">หรือวางเอง</span>
+                  <input
+                    value={form.icon}
+                    onChange={(e) => setForm({ ...form, icon: e.target.value })}
+                    className={`${field} mt-2 h-9 text-center text-lg w-20`}
+                    maxLength={4}
+                    aria-label="ไอคอนที่วางเอง"
+                  />
+                </label>
+              </div>
+            )}
 
             {!editingId && (
               <label className="block space-y-1.5">
@@ -229,7 +342,8 @@ export const CategoriesPage = () => {
                   ))}
                 </select>
                 <span className="block text-xs text-muted leading-relaxed">
-                  หมวดย่อยรวมยอดขึ้นหมวดแม่เวลาตัดงบ — เปลี่ยนหมวดแม่ทีหลังไม่ได้
+                  หมวดย่อยรวมยอดขึ้นหมวดแม่เวลาตัดงบ — เปลี่ยนหมวดแม่ทีหลังไม่ได้ · หมวดใหม่ต่อท้ายกลุ่ม
+                  เลื่อนลำดับได้ด้วยลูกศรในรายการ
                 </span>
               </label>
             )}

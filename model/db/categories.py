@@ -61,7 +61,9 @@ class DBManagerCategories:
         จึงเป็นวิธีเดียวที่ควรใช้เพิ่มหมวดหมู่ ห้าม hardcode ลง prompt
         """
         statement = (
-            select(Categories).where(Categories.user_id.is_(None)).order_by(Categories.name)
+            select(Categories)
+            .where(Categories.user_id.is_(None))
+            .order_by(Categories.sort_order, Categories.id)
         )
         categories = session.exec(statement).all()
         by_id = {category.id: category for category in categories}
@@ -85,6 +87,7 @@ class DBManagerCategories:
                 "icon": category.icon,
                 "color_code": category.color_code,
                 "parent_id": category.parent_id,
+                "sort_order": category.sort_order,
                 "parent_name": (
                     by_id[category.parent_id].name if category.parent_id in by_id else None
                 ),
@@ -114,7 +117,21 @@ class DBManagerCategories:
             if not parent or parent.user_id is not None:
                 return {"success": False, "message": "ไม่พบหมวดหมู่แม่ที่ระบุ"}
 
-        category = Categories(name=name, icon=icon or "📁", parent_id=parent_id, user_id=None)
+        # ต่อท้ายกลุ่มพี่น้องเดียวกัน — เลื่อนตำแหน่งทีหลังด้วย reorder_global_categories
+        last = session.exec(
+            select(func.max(Categories.sort_order)).where(
+                Categories.user_id.is_(None),
+                Categories.parent_id.is_(None) if parent_id is None
+                else Categories.parent_id == parent_id,
+            )
+        ).first()
+        category = Categories(
+            name=name,
+            icon=icon or "📁",
+            parent_id=parent_id,
+            user_id=None,
+            sort_order=(last or 0) + 1,
+        )
         session.add(category)
         session.commit()
         session.refresh(category)
@@ -137,6 +154,43 @@ class DBManagerCategories:
         session.commit()
         session.refresh(category)
         return {"success": True, "data": category.dict()}
+
+    @staticmethod
+    def reorder_global_categories(session: Session, ordered_ids: List[int]):
+        """
+        จัดลำดับหมวดส่วนกลางที่เป็นพี่น้องกัน (parent_id เดียวกัน) ตามลำดับใน `ordered_ids`
+
+        ต้องส่งมาครบทุกตัวในกลุ่ม — ส่งมาบางตัวจะทำให้ลำดับของตัวที่เหลือชนกัน
+        """
+        if not ordered_ids or len(set(ordered_ids)) != len(ordered_ids):
+            return {"success": False, "message": "ลำดับหมวดหมู่ไม่ถูกต้อง"}
+
+        categories = session.exec(
+            select(Categories).where(col(Categories.id).in_(ordered_ids))
+        ).all()
+        if len(categories) != len(ordered_ids) or any(c.user_id is not None for c in categories):
+            return {"success": False, "message": "ไม่พบหมวดหมู่ส่วนกลางบางรายการ"}
+
+        parent_ids = {c.parent_id for c in categories}
+        if len(parent_ids) != 1:
+            return {"success": False, "message": "จัดลำดับได้เฉพาะหมวดที่อยู่ใต้หมวดแม่เดียวกัน"}
+        parent_id = parent_ids.pop()
+        siblings = session.exec(
+            select(Categories.id).where(
+                Categories.user_id.is_(None),
+                Categories.parent_id.is_(None) if parent_id is None
+                else Categories.parent_id == parent_id,
+            )
+        ).all()
+        if set(siblings) != set(ordered_ids):
+            return {"success": False, "message": "รายการหมวดไม่ครบ ลองรีเฟรชหน้าแล้วจัดใหม่"}
+
+        by_id = {c.id: c for c in categories}
+        for position, category_id in enumerate(ordered_ids, start=1):
+            by_id[category_id].sort_order = position
+            session.add(by_id[category_id])
+        session.commit()
+        return {"success": True, "message": "บันทึกลำดับแล้ว"}
 
     @staticmethod
     def delete_global_category(session: Session, category_id: int):
@@ -184,7 +238,7 @@ class DBManagerCategories:
                 Categories.parent_id.is_(None),
                 or_(Categories.user_id.is_(None), Categories.user_id == user_id),
             )
-            .order_by(Categories.user_id.is_not(None), Categories.id)
+            .order_by(Categories.user_id.is_not(None), Categories.sort_order, Categories.id)
         )
         return session.exec(statement).all()
 

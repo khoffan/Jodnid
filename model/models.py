@@ -107,6 +107,8 @@ class Categories(SQLModel, table=True):
     color_code: Optional[str] = None
     user_id: Optional[str] = Field(default=None, foreign_key="users.line_user_id")
     parent_id: Optional[int] = Field(default=None, foreign_key="categories.id")
+    # ลำดับในกลุ่มพี่น้องเดียวกัน (parent_id เดียวกัน) น้อยขึ้นก่อน — admin จัดได้ที่หน้า Categories
+    sort_order: int = Field(default=0)
     parent: Optional["Categories"] = Relationship(
         back_populates="children", sa_relationship_kwargs={"remote_side": "Categories.id"}
     )

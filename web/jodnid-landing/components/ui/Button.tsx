@@ -1,14 +1,15 @@
-"use client";
-
-import Image from "next/image";
 import Link from "next/link";
 import React from "react";
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "secondary" | "line" | "web";
+// เว็บแอปที่ผู้ใช้จดรายการจริง (login ด้วยบัญชี LINE ครั้งเดียว)
+export const APP_URL = "https://jodnid.vercel.app";
+
+interface ButtonProps {
+  children: React.ReactNode;
+  variant?: "primary" | "dark" | "outline";
   size?: "sm" | "md" | "lg";
-  navigate?: string,
-  imageSrc?: string,
+  className?: string;
+  navigate?: string;
 }
 
 const Button: React.FC<ButtonProps> = ({
@@ -16,66 +17,28 @@ const Button: React.FC<ButtonProps> = ({
   variant = "primary",
   size = "md",
   className = "",
-  navigate = "#",
-  imageSrc = "",
+  navigate = APP_URL,
 }) => {
-
-  const baseStyles = "inline-flex items-center justify-center font-bold transition-all active:scale-95 rounded-2xl";
+  const baseStyles =
+    "inline-flex items-center justify-center gap-2.5 font-semibold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-ink";
 
   const variants = {
-    primary: "bg-green-600 text-white shadow-lg shadow-green-100 hover:bg-green-700",
-    secondary: "bg-gray-100 text-gray-700 hover:bg-gray-200",
-    line: "bg-[#06C755] text-white hover:bg-[#05b34c] shadow-xl shadow-green-100",
-    web: "bg-blue-500 text-white hover:bg-blue-600 shadow-lg shadow-blue-100",
+    primary: "bg-primary text-forest hover:bg-primary-deep",
+    dark: "bg-forest text-white hover:bg-forest-line",
+    outline: "bg-white text-forest border border-hairline-strong hover:border-forest",
   };
 
+  // ทุกขนาดสูงอย่างน้อย 44px ให้แตะบนมือถือได้ง่าย
   const sizes = {
-    sm: "px-4 py-2 text-sm",
-    md: "px-6 py-3 text-base",
-    lg: "px-8 py-4 text-lg md:text-xl",
+    sm: "min-h-11 px-4 text-[15px] rounded-[10px]",
+    md: "min-h-12 px-[22px] text-base rounded-[10px]",
+    lg: "min-h-14 px-7 text-lg rounded-xl",
   };
-
 
   return (
-    <>
-      {variant === "line" ? (
-        <Link
-          className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}
-          href="https://line.me/R/ti/p/@256dlaen"
-          target="_blank"
-        >
-          <Image
-            width={500}
-            height={500}
-            src="https://upload.wikimedia.org/wikipedia/commons/4/41/LINE_logo.svg"
-            className="w-5 h-5 mr-2 invert"
-            alt="line-icon"
-          />
-
-          {children}
-        </Link>
-      ) : (
-
-        <Link
-          key={navigate}
-          href={navigate}
-          target="_blank"
-          className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}
-        >
-          {imageSrc && (
-            <Image
-              width={500}
-              height={500}
-              src={imageSrc}
-              className="w-5 h-5 mr-2 invert"
-              alt="line-icon"
-            />
-          )}
-          {children}
-        </Link>
-
-      )}
-    </>
+    <Link href={navigate} className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}>
+      {children}
+    </Link>
   );
 };
 

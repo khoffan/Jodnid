@@ -8,15 +8,13 @@ export interface NavItem {
 export interface FeatureItem {
   title: string;
   desc: string;
-  icon: string;
-  color: string;
+  visual: React.ReactNode;
 }
 
 export interface StepItem {
   number: string;
   title: string;
   desc: string;
-  icon: React.ReactNode;
 }
 
 export interface FAQItem {
@@ -27,6 +25,5 @@ export interface FAQItem {
 export interface FAQCategory {
   id: string;
   title: string;
-  icon: string;
   items: FAQItem[];
 }

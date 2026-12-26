@@ -1,107 +1,43 @@
-"use client";
-
 import React from "react";
 import { StepItem } from "@/types/landing";
 
 const steps: StepItem[] = [
   {
     number: "01",
-    title: "เพิ่มเพื่อนใน LINE",
-    desc: "สแกน QR Code หรือกดปุ่มเพิ่มเพื่อน JodNid เพื่อเริ่มใช้งานได้ทันที ไม่ต้องสมัครสมาชิกให้วุ่นวาย",
-    icon: (
-      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-      </svg>
-    ),
+    title: "เข้าสู่ระบบด้วย LINE",
+    desc: "ไม่ต้องสมัครสมาชิกใหม่ ตั้งงบรายเดือนไม่กี่ขั้นตอนก็เริ่มได้",
   },
   {
     number: "02",
-    title: "ส่งสลิปหรือพิมพ์บอก",
-    desc: "ถ่ายรูปสลิปธนาคารส่งเข้าแชท หรือพิมพ์ 'กินกาแฟ 120' AI ของเราจะประมวลผลและแยกยอด VAT ให้เอง",
-    icon: (
-      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-      </svg>
-    ),
+    title: "พิมพ์หรือถ่ายสลิป",
+    desc: "AI แยกยอด แยกหมวด แสดงให้ตรวจก่อน ไม่มีอะไรถูกบันทึกจนกว่าคุณจะกด",
   },
   {
     number: "03",
-    title: "ดูสรุปผลอัตโนมัติ",
-    desc: "รับสรุปยอดรายวัน รายสัปดาห์ หรือคลิกดู Dashboard ส่วนตัวเพื่อวิเคราะห์พฤติกรรมการใช้เงินของคุณ",
-    icon: (
-      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-      </svg>
-    ),
+    title: "ดูสรุปและงบที่เหลือ",
+    desc: "เห็นงบแต่ละหมวดทันที กดเลิกทำได้ถ้าจดผิด แก้ย้อนหลังได้ทุกรายการ",
   },
 ];
 
 const HowItWorks: React.FC = () => {
   return (
-    <section id="how-it-works" className="py-24 bg-white overflow-hidden">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="text-center mb-20">
-          <h2 className="text-4xl md:text-5xl font-bold text-black mb-6 tracking-tight">
-            เริ่มใช้งานใน <span className="text-green-600">3 ขั้นตอน</span>
-          </h2>
-          <p className="text-slate-500 text-lg max-w-2xl mx-auto">
-            ประหยัดเวลาการจดบัญชีได้มากกว่า 90% ด้วย Flow การทำงานที่ลื่นไหลที่สุดบน LINE
-          </p>
-        </div>
-
-        <div className="relative">
-          {/* Connecting Line (Desktop Only) */}
-          <div className="hidden md:block absolute top-12 left-0 w-full h-[2px] bg-slate-100 -z-10" />
-
-          <div className="grid md:grid-cols-3 gap-12">
-            {steps.map((step, idx) => (
-              <div key={idx} className="relative flex flex-col items-center text-center group">
-                {/* Step Number Badge */}
-                <div className="w-24 h-24 bg-white border-4 border-slate-50 rounded-[2.5rem] shadow-xl shadow-slate-100 flex items-center justify-center mb-8 group-hover:border-green-500 transition-all duration-300">
-                  <div className="flex flex-col items-center">
-                    <span className="text-green-600 font-black text-2xl">{step.number}</span>
-                    <div className="text-slate-300 mt-1">{step.icon}</div>
-                  </div>
-                </div>
-
-                <h3 className="text-2xl font-black mb-4 text-slate-900 group-hover:text-green-600 transition-colors">
-                  {step.title}
-                </h3>
-                <p className="text-slate-500 leading-relaxed max-w-xs">
-                  {step.desc}
-                </p>
-
-                {/* Arrow for Mobile (Optional Decor) */}
-                {idx !== steps.length - 1 && (
-                  <div className="md:hidden my-6 text-slate-200">
-                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7-7-7" />
-                    </svg>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Bottom CTA within Section */}
-        <div className="mt-20 p-8 md:p-12 bg-green-600 rounded-[3rem] text-center text-white shadow-2xl shadow-green-200 relative overflow-hidden">
-          <div className="relative z-10">
-            <h3 className="text-2xl md:text-3xl font-black mb-4">พร้อมจัดการเงินให้เป็นเรื่องง่ายหรือยัง?</h3>
-            <p className="text-green-100 mb-8 max-w-xl mx-auto opacity-90 text-sm md:text-base">
-              เข้าร่วมกับผู้ใช้งานกว่าหลายร้อยคน ที่เปลี่ยนมาใช้ JodNid ช่วยจดบันทึกรายจ่ายรายวัน
-            </p>
-            <a
-              href="https://line.me/R/ti/p/@256dlaen"
-              className="bg-white text-green-600 font-black py-4 px-10 rounded-2xl hover:bg-slate-50 transition-all active:scale-95 shadow-lg shadow-black/10"
+    <section id="how-it-works" className="bg-forest px-5 py-16 text-white md:px-8 md:py-[104px]">
+      <div className="mx-auto max-w-[1200px]">
+        <h2 className="mb-8 text-[32px] leading-[1.3] font-bold md:mb-14 md:text-[clamp(34px,3.6vw,48px)]">
+          เริ่มได้ใน 3 ขั้นตอน
+        </h2>
+        <ol className="grid gap-8 md:grid-cols-3 md:gap-10">
+          {steps.map((step, idx) => (
+            <li
+              key={step.number}
+              className={`border-t-2 pt-5 md:pt-6 ${idx === 0 ? "border-primary" : "border-forest-line"}`}
             >
-              เพิ่มเพื่อน JodNid เลยตอนนี้
-            </a>
-          </div>
-          {/* Abstract Circle Decor */}
-          <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-white/10 rounded-full blur-3xl" />
-          <div className="absolute -left-10 -top-10 w-40 h-40 bg-green-400/20 rounded-full blur-3xl" />
-        </div>
+              <p className="mb-4 font-mono text-sm text-primary">{step.number}</p>
+              <h3 className="mb-2.5 text-[22px] font-semibold">{step.title}</h3>
+              <p className="text-base leading-[1.65] text-forest-mute">{step.desc}</p>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

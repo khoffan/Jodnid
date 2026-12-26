@@ -1,82 +1,53 @@
-import json
-
-import firebase_admin
-from fastapi import Depends, HTTPException, Security, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from firebase_admin import auth, credentials
-from sqlalchemy.orm import selectinload
-from sqlmodel import Session, select
+from fastapi import Depends, HTTPException, Request, status
+from sqlmodel import Session
 
 from core.config_settings import settings
-from model.models import Administrator, engine
+from helper.logger import get_logger
+from model.db import DBManagerAdmin
+from model.models import Administrator, get_session
 
-# 1. Initialize Firebase (ควรใช้ environment variable เพื่อความปลอดภัย)
-if not firebase_admin._apps:
-    try:
-        firebase_key_json = json.loads(settings.FIREBASE_ACCOUNT_KEY)
-        # ใน Production แนะนำให้ใช้ ENV หรือโหลดไฟล์ผ่าน Path ที่ปลอดภัย
-        cred = credentials.Certificate(firebase_key_json)
-        firebase_admin.initialize_app(cred)
-    except Exception as e:
-        # ตั้งค่า Firebase ไม่ได้ = ตรวจ token ของ admin ไม่ได้ทั้งระบบ ให้แอปล้มตั้งแต่ startup ดีกว่า
-        raise RuntimeError("Error initializing Firebase: invalid FIREBASE_ACCOUNT_KEY") from e
-
-# ใช้ HTTPBearer เพื่อดักจับ Header "Authorization: Bearer <token>"
-security = HTTPBearer()
+# cookie session ของ admin (ออกให้ที่ POST /api/administrator/auth/line) แยกจาก jodnid_session ของผู้ใช้
+ADMIN_SESSION_COOKIE = "jodnid_admin_session"
+ADMIN_COOKIE_PATH = "/api/administrator"
+DISABLED_DETAIL = "บัญชีผู้ดูแลนี้ถูกปิดใช้งาน"  # หน้าเว็บ admin เทียบข้อความนี้เพื่อพาออกจากระบบ
+SESSION_EXPIRED_DETAIL = "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่"
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
-    """
-    ฟังก์ชัน Dependency สำหรับตรวจสอบ Firebase ID Token
-    """
-    token = credentials.credentials
+def ensure_admin_active(admin: Administrator) -> Administrator:
+    # ต้องเช็คทุก request ไม่งั้นการปิดใช้งาน admin ในตารางจะไม่มีผลกับ session ที่ออกไปแล้ว
+    if not admin.is_active:
+        get_logger().info(module="admin_auth", message="admin ถูกปิดใช้งาน", user_id=admin.id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DISABLED_DETAIL)
+    return admin
 
-    try:
-        # 2. ตรวจสอบ Token กับ Firebase
-        decoded_token = auth.verify_id_token(token)
 
-        # คืนค่าข้อมูล User (เช่น uid, email, name) ออกไปให้ Route เรียกใช้
-        # โหลด role_data มาพร้อมกัน — object ถูกใช้หลังปิด session (require_role อ่าน user.role)
-        statement = (
-            select(Administrator)
-            .where(Administrator.uid == decoded_token["uid"])
-            .options(selectinload(Administrator.role_data))
-        )
-        with Session(engine) as session:
-            userAdmin = session.exec(statement).first()
-
-            if not userAdmin:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน console",
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-
-            # ต้องเช็คด้วย ไม่งั้นการปิดใช้งาน admin ในตารางจะไม่มีผลอะไรเลย
-            if not userAdmin.is_active:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="บัญชีผู้ดูแลนี้ถูกปิดใช้งาน",
-                )
-
-            return userAdmin
-
-    except auth.ExpiredIdTokenError:
+def get_current_user(request: Request, session: Session = Depends(get_session)) -> Administrator:
+    """ตรวจตัวตน admin จาก cookie session (ออกให้ตอน LINE Login ที่ POST /api/administrator/auth/line)"""
+    token = request.cookies.get(ADMIN_SESSION_COOKIE)
+    admin = DBManagerAdmin.get_admin_by_session(session, token) if token else None
+    if not admin:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail=SESSION_EXPIRED_DETAIL if token else "กรุณาเข้าสู่ระบบ",
         )
-    except HTTPException:
-        # ต้องดักก่อน `except Exception` ไม่งั้นผลการตรวจสิทธิ์ด้านบนจะถูกกลืน
-        # แล้วกลายเป็น 401 "ยืนยันตัวตนไม่สำเร็จ" ทุกกรณี
-        raise
-    except Exception:
-        # ไม่แนบข้อความ exception — อาจมีรายละเอียดภายในของ Firebase/ระบบ
+    return ensure_admin_active(admin)
+
+
+_SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def require_admin_origin(request: Request) -> None:
+    """กัน CSRF: request ที่เขียนข้อมูลต้องมาจากหน้า admin console เท่านั้น
+
+    cookie เป็น SameSite=Lax อยู่แล้ว ด่านนี้กันซ้ำอีกชั้น — ใส่ไว้ระดับ router ของ admin
+    จึงครอบทุก route รวม /auth/line และ /logout โดยไม่ต้องจำใส่ทีละตัว
+    """
+    if request.method in _SAFE_METHODS:
+        return
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    if not origin or origin != settings.ADMIN_URL.rstrip("/"):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="ยืนยันตัวตนไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN, detail="คำขอไม่ได้มาจาก admin console"
         )
 
 

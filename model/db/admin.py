@@ -1,13 +1,19 @@
 """ข้อมูลสำหรับ Admin console และ System configuration"""
 
 import json
-from datetime import datetime
+import secrets
+import time
+from datetime import datetime, timedelta
 
-import requests
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, desc, select
 
-from model.models import Administrator, SystemConfiguration
+from core.config_settings import settings
+from model.db.users import _hash_token
+from model.models import AdminSession, Administrator, SystemConfiguration
+
+ADMIN_SESSION_DAYS = 7
 
 
 CONFIG_VALUE_TYPES = ("string", "boolean", "int", "json")
@@ -37,41 +43,76 @@ def validate_config_value(value: str | None, value_type: str) -> str | None:
 
 
 class DBManagerAdmin:
-    # administrator db menament
+    # --- LINE Login ของ admin + session (cookie jodnid_admin_session) ---
     @staticmethod
-    def sync_administrator_profile(
+    def get_admin_by_line_user_id(session: Session, line_user_id: str) -> Administrator | None:
+        return session.exec(
+            select(Administrator)
+            .where(Administrator.line_user_id == line_user_id)
+            .options(selectinload(Administrator.role_data))
+        ).first()
+
+    @staticmethod
+    def create_admin_session(session: Session, admin_id: str) -> str:
+        """คืน token ตัวจริง (ไปอยู่ใน cookie) — DB เก็บแค่ hash"""
+        token = secrets.token_urlsafe(32)
+        session.add(
+            AdminSession(
+                token_hash=_hash_token(token),
+                admin_id=admin_id,
+                expires_at=datetime.utcnow() + timedelta(days=ADMIN_SESSION_DAYS),
+            )
+        )
+        session.commit()
+        return token
+
+    @staticmethod
+    def get_admin_by_session(session: Session, token: str) -> Administrator | None:
+        row = session.get(AdminSession, _hash_token(token))
+        if not row:
+            return None
+        if row.expires_at < datetime.utcnow():
+            session.delete(row)
+            session.commit()
+            return None
+        return session.exec(
+            select(Administrator)
+            .where(Administrator.id == row.admin_id)
+            .options(selectinload(Administrator.role_data))
+        ).first()
+
+    @staticmethod
+    def delete_admin_session(session: Session, token: str) -> None:
+        row = session.get(AdminSession, _hash_token(token))
+        if row:
+            session.delete(row)
+            session.commit()
+
+    @staticmethod
+    def update_admin_line_profile(
         session: Session,
-        uid: str,
-        email: str = None,
-        name: str = None,
-        phone: str = None,
-        profile: str = None,
-    ):
-        """
-        อัปเดตโปรไฟล์ของ admin ที่มีสิทธิ์อยู่แล้วให้ตรงกับข้อมูลจาก Firebase
+        admin: Administrator,
+        name: str | None,
+        picture: str | None,
+        email: str | None = None,
+    ) -> None:
+        """ชื่อ/รูปจาก LINE ทุกครั้งที่ login — แก้แถวเดิมเท่านั้น ไม่สร้างใหม่ (ดู seed_admin.py)
 
-        ⚠️ ห้ามสร้างแถวใหม่ที่นี่เด็ดขาด ถ้าสร้างได้ ใครก็ตามที่สมัคร Firebase account เอง
-        (API key อยู่ใน bundle ฝั่ง client) จะยกระดับตัวเองเป็น admin ได้ทันที
-        การเพิ่ม admin ต้องทำผ่าน `python scripts/seed_admin.py` เท่านั้น
+        อีเมลใส่ให้เฉพาะแถวที่ยังไม่มี: อีเมลคือ actor ใน audit log ไม่ให้เปลี่ยนไปมาตามบัญชี LINE
+        และคอลัมน์เป็น unique — ถ้า admin คนอื่นใช้อยู่แล้วก็ข้าม
         """
-        admin = session.exec(select(Administrator).where(Administrator.uid == uid)).first()
-        if not admin:
-            return {"success": False, "message": "Administrator not found"}
-
-        if email:
-            admin.email = email
         if name:
             admin.name = name
-        if phone:
-            admin.phone = phone
-        if profile:
-            admin.profile = profile
+        if picture:
+            admin.profile = picture
+        if email and not admin.email:
+            taken = session.exec(select(Administrator).where(Administrator.email == email)).first()
+            if not taken:
+                admin.email = email
         admin.updated_at = datetime.utcnow()
-
         session.add(admin)
         session.commit()
         session.refresh(admin)
-        return {"success": True, "data": admin.dict()}
 
     @staticmethod
     def create_system_config(
@@ -96,7 +137,7 @@ class DBManagerAdmin:
         return {"success": True, "data": system_configuration}
 
     @staticmethod
-    def get_system_status(session: Session, line_access_token: str = None):
+    def get_system_status(session: Session):
         """
         เช็คสถานะจริงของระบบ ไม่ใช่ค่าคงที่
 
@@ -107,28 +148,21 @@ class DBManagerAdmin:
 
         # --- ฐานข้อมูล ---
         try:
+            started = time.perf_counter()
             session.exec(select(SystemConfiguration).limit(1)).first()
-            database = {"ok": True, "detail": "Connected"}
+            ms = round((time.perf_counter() - started) * 1000)
+            database = {"ok": True, "detail": "Connected", "latency_ms": ms}
         except Exception as e:
             database = {"ok": False, "detail": f"Error: {type(e).__name__}"}
 
-        # --- LINE Messaging API ---
-        line_status = {"ok": False, "detail": "No token"}
-        if line_access_token:
-            try:
-                response = requests.get(
-                    "https://api.line.me/v2/bot/info",
-                    headers={"Authorization": f"Bearer {line_access_token}"},
-                    timeout=5,
-                )
-                if response.status_code == 200:
-                    line_status = {"ok": True, "detail": response.json().get("displayName", "Online")}
-                else:
-                    line_status = {"ok": False, "detail": f"HTTP {response.status_code}"}
-            except Exception as e:
-                line_status = {"ok": False, "detail": f"Error: {type(e).__name__}"}
+        # --- Web Push: ช่องทางแจ้งเตือนเดียวที่เหลือ (ไม่ตั้ง VAPID = cron ส่งอะไรไม่ได้เลย) ---
+        web_push = (
+            {"ok": True, "detail": "VAPID ready"}
+            if settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY
+            else {"ok": False, "detail": "VAPID not set"}
+        )
 
-        # --- สวิตช์ฟีเจอร์ (ค่าเริ่มต้นตรงกับที่ webhook ใช้จริง) ---
+        # --- สวิตช์ฟีเจอร์ (ค่าเริ่มต้นตรงกับที่ routes/api_liff_v1.py `ensure_feature` ใช้จริง) ---
         # get_config_value เปิด connection เอง — DB ล่มต้องรายงานว่า "ไม่ทราบ" ไม่ใช่ทำให้ทั้งหน้าพัง
         features = {}
         for key, default in (
@@ -141,7 +175,7 @@ class DBManagerAdmin:
             except Exception:
                 features[key] = None
 
-        return {"database": database, "line_api": line_status, "features": features}
+        return {"database": database, "web_push": web_push, "features": features}
 
     @staticmethod
     def get_system_config_data(session: Session):

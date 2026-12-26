@@ -1,15 +1,17 @@
 import { useWebAuthStore } from "../../features/webapp/auth/store/web_auth.store";
 import { useEffect } from "react";
+import LoadingCheckUser from "../components/loading/LoadingCheckUser";
 import { useNavigate, Outlet, Navigate, useLocation } from "react-router";
+import { WifiOff } from "lucide-react";
 
 export default function AuthGuard() {
-  const { loading, isAuth, isOnboarded } = useWebAuthStore();
+  const { loading, isAuth, isOnboarded, offline } = useWebAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     // ถ้าโหลดสถานะเสร็จแล้ว และไม่มี user ให้เด้งไปหน้า login
-    if (!loading && !isAuth) {
+    if (!loading && !isAuth && !offline) {
       navigate("/login", { replace: true });
       return;
     }
@@ -18,17 +20,26 @@ export default function AuthGuard() {
     if (!loading && isAuth && !isOnboarded && location.pathname !== "/setup") {
       navigate("/setup", { replace: true });
     }
-  }, [loading, isAuth, isOnboarded, location.pathname, navigate]);
+  }, [loading, isAuth, isOnboarded, offline, location.pathname, navigate]);
 
-  // 1. ระหว่างที่ Firebase กำลังเช็คสถานะ (isLoading) ให้โชว์หน้าโหลดนวลๆ
-  if (loading) {
+  // 1. ระหว่างเช็คสถานะ login
+  if (loading) return <LoadingCheckUser text="กำลังยืนยันตัวตน" />;
+
+  // เปิดแอปตอนเน็ตหลุด: ยังไม่รู้ว่า session ดีไหม อย่าเด้งไป login
+  if (offline && !isAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-gray-500 font-medium">กำลังยืนยันตัวตน...</p>
-        </div>
-      </div>
+      <main className="min-h-dvh flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <WifiOff size={40} aria-hidden="true" className="text-gray-400" />
+        <p role="alert" className="text-base">
+          📡 ไม่มีอินเทอร์เน็ต เชื่อมต่อแล้วลองใหม่อีกครั้ง
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="min-h-11 px-5 rounded-lg bg-primary-ink text-white font-semibold"
+        >
+          ลองใหม่
+        </button>
+      </main>
     );
   }
 

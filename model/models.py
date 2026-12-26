@@ -27,6 +27,47 @@ class Users(SQLModel, table=True):
     attachments: List["Attachments"] = Relationship(back_populates="user")
 
 
+# --- session ของเว็บ (cookie HttpOnly) เก็บแค่ hash ของ token ไม่เก็บตัวจริง ---
+class WebSession(SQLModel, table=True):
+    token_hash: str = Field(primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
+
+
+# --- ส่งต่อ login เข้า PWA บน iOS: LINE เด้งกลับมาที่ Safari ซึ่งไม่แชร์ cookie กับแอปบนหน้าจอโฮม ---
+# PWA เริ่มคำขอ (ถือ claim token) → Safari login + ยืนยันรหัส (ผูก user_id) → PWA แลก claim token เป็น session
+class LoginHandoff(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    claim_hash: str
+    code: str
+    user_id: Optional[str] = Field(default=None, foreign_key="users.line_user_id")
+    expires_at: datetime
+
+
+# --- Web Push: 1 แถวต่อ 1 เบราว์เซอร์/เครื่อง (endpoint ไม่ซ้ำ) ---
+class PushSubscription(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    endpoint: str = Field(unique=True)
+    p256dh: str
+    auth: str
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+# --- รายการประจำ (ค่าเช่า ค่ามือถือ) cron จดให้เดือนละครั้งในวันที่กำหนด ---
+class RecurringTransaction(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    item_name: str
+    amount: float
+    category: str  # ชื่อหมวด — ส่งเข้า save_transaction เหมือนหน้าจดรายการ
+    transaction_type: str = Field(default="expense")
+    day_of_month: int  # 1–28 ทุกเดือนมีวันนี้
+    last_run: Optional[str] = None  # "YYYY-MM" เดือนล่าสุดที่จดแล้ว กันจดซ้ำ
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 # --- 2. ตาราง Attachments (เก็บข้อมูลไฟล์แยกต่างหาก) ---
 class Attachments(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
@@ -42,6 +83,20 @@ class Attachments(SQLModel, table=True):
     # เชื่อมกลับไปหา Transaction (ถ้ามี)
     transaction: Optional["Transactions"] = Relationship(back_populates="attachment")
     temp_transaction: Optional["TempTransactions"] = Relationship(back_populates="attachment")
+
+
+# --- สแกนสลิปแบบงานเบื้องหลัง: ส่งรูปแล้วปิดแอปได้ อ่านเสร็จแล้วแจ้งเตือน กลับมาตรวจทีหลัง ---
+# ยังไม่ใช่รายการ (ไม่ตัดงบ) จนกว่าผู้ใช้ตรวจแล้วกดบันทึก — ลบทิ้งหลังบันทึก / ผู้ใช้กดทิ้ง / เก่าเกิน 7 วัน
+class ScanJob(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    status: str = Field(default="processing")  # processing | done | failed
+    attachment_id: Optional[str] = Field(default=None, foreign_key="attachments.id")
+    # ผลแบบเดียวกับที่ POST /web/transaction/scan คืน (items, discounts, grand_total, possible_duplicate ...)
+    result: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
+    error: Optional[str] = Field(default=None)  # ข้อความไทยที่แสดงให้ผู้ใช้
+    created_at: datetime = Field(default_factory=datetime.now)
+    finished_at: Optional[datetime] = Field(default=None)
 
 
 # --- 3. ตาราง Categories ---
@@ -180,8 +235,10 @@ class Role(SQLModel, table=True):
 
 class Administrator(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
-    uid: str = Field(index=True, unique=True)
-    email: str = Field(index=True, unique=True)
+    # uid / phone = ของเดิมสมัย Firebase ไม่มีโค้ดใช้แล้ว (รอ migration ลบ — ขั้น 3b ใน admin-line-login-spec)
+    uid: Optional[str] = Field(default=None, index=True, unique=True)
+    line_user_id: Optional[str] = Field(default=None, index=True, unique=True)
+    email: Optional[str] = Field(default=None, index=True, unique=True)
     name: Optional[str] = Field(default=None)
     phone: Optional[str] = Field(default=None)
     profile: Optional[str] = Field(default=None)
@@ -197,6 +254,14 @@ class Administrator(SQLModel, table=True):
         """ชื่อ role จากตาราง Role — ที่ require_role / audit_log อ่าน
         (ต้องโหลด role_data มาก่อนปิด session ดู get_current_user)"""
         return self.role_data.name if self.role_data else None
+
+
+# --- session ของ admin console (cookie jodnid_admin_session) แยกจาก WebSession ของผู้ใช้ เก็บแค่ hash ---
+class AdminSession(SQLModel, table=True):
+    token_hash: str = Field(primary_key=True)
+    admin_id: str = Field(foreign_key="administrator.id", index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
 
 
 # --- Database Connection ---

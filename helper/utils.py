@@ -1,42 +1,24 @@
 import io
 import os
+import re
+import shutil
 from datetime import datetime
 from functools import lru_cache
 from io import BytesIO
 from typing import List, Optional
 
+import cloudinary.api
 import cloudinary.uploader
-import requests
 from fastapi import HTTPException, status
-from linebot.v3.messaging import (
-    ApiClient,
-    Configuration,
-    FlexContainer,
-    FlexMessage,
-    MessagingApi,
-    PushMessageRequest,
-    QuickReply,
-    ReplyMessageRequest,
-    ShowLoadingAnimationRequest,
-    TextMessage,
-)
 from PIL import Image, ImageEnhance, ImageOps
 from sqlmodel import Session, and_, extract, func, or_, select
 
 from core.config_settings import settings
-from helper.logger import JodNidLogger
-from model.db import DBManagerCategories, select_billable_items
+from helper.logger import get_logger
+from model.db import DBManagerCategories
 from model.models import Categories, SystemConfiguration, Transactions, UserBudget, Users, engine
 
 is_test_mode = settings.TEST_MODE
-line_access_token = ""
-if is_test_mode:
-    line_access_token = settings.LINE_CHANNEL_ACCESS_TOKEN_TEST
-else:
-    line_access_token = settings.LINE_CHANNEL_ACCESS_TOKEN
-
-
-configuration = Configuration(access_token=line_access_token)
 
 # ตั้งค่า Cloudinary (เรียกใช้จาก settings ได้เลย)
 cloudinary.config(
@@ -47,9 +29,57 @@ cloudinary.config(
 )
 
 
-class LineUtils:
+# LINE user id เป็น "U" + hex 32 ตัว — ตรวจก่อนใช้เป็น prefix/โฟลเดอร์ที่จะลบ
+# กันค่าแปลก (ว่าง, มี "/" หรือ "..") ลบเกินโฟลเดอร์ของผู้ใช้คนนั้น
+_SAFE_USER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class Utilities:
     @staticmethod
-    def save_line_image(user_id: str, message_id: str, image_bytes: bytes):
+    def delete_user_images(user_id: str) -> None:
+        """ลบรูปใบเสร็จทั้งหมดของผู้ใช้ (หลังลบบัญชี) — ที่เดียวกับที่ save_receipt_image เก็บไว้
+
+        รันเป็น BackgroundTasks: พังก็ไม่กระทบการลบบัญชีที่ commit ไปแล้ว
+        แต่ log ERROR ไว้ให้ admin ลบรูปที่ค้างเอง
+        """
+        logger = get_logger()
+        if not _SAFE_USER_ID.match(user_id or ""):
+            logger.error(
+                module="account_delete", message="ข้ามการลบรูป: user_id ไม่อยู่ในรูปแบบที่ปลอดภัย"
+            )
+            return
+        try:
+            if not is_test_mode:
+                # public_id = jodnid/<user_id>/<วันที่>/<image_id> (ดู save_receipt_image)
+                prefix = f"jodnid/{user_id}/"
+                deleted = 0
+                while True:
+                    # ลบได้ครั้งละไม่เกิน 1000 รูป — วนจนไม่เหลือ
+                    res = cloudinary.api.delete_resources_by_prefix(prefix, resource_type="image")
+                    batch = len(res.get("deleted", {}))
+                    deleted += batch
+                    if not res.get("partial") or batch == 0:
+                        break
+                logger.info(
+                    module="account_delete",
+                    message=f"ลบรูปใบเสร็จบน Cloudinary {deleted} รูป",
+                )
+            else:
+                target_dir = os.path.join("uploads", user_id)
+                if os.path.isdir(target_dir):
+                    shutil.rmtree(target_dir)
+        except Exception as e:
+            # ไม่ผูก user_id กับ log (บัญชีถูกลบแล้ว)
+            # ใส่ prefix ใน payload ให้ admin ตามลบรูปที่ค้าง
+            # ลบรูปเสร็จแล้วให้ลบ log แถวนี้ทิ้งด้วย
+            logger.error(
+                module="account_delete",
+                message=f"delete_user_images failed: {e}",
+                payload={"cloudinary_prefix": f"jodnid/{user_id}/"},
+            )
+
+    @staticmethod
+    def save_receipt_image(user_id: str, image_id: str, image_bytes: bytes):
         """
         จัดการบันทึกรูปภาพ:
         - ถ้าเป็น PROD: อัปโหลดขึ้น Cloudinary (ไม่ต้องสร้าง folder ในเครื่อง)
@@ -65,12 +95,11 @@ class LineUtils:
 
                 upload_result = cloudinary.uploader.upload(
                     image_stream,
-                    public_id=message_id,  # ใช้ message_id เป็นชื่อไฟล์บน Cloud
+                    public_id=image_id,
                     folder=f"jodnid/{user_id}/{current_date}",  # แยก folder บน cloud ให้เป็นระเบียบ
                     resource_type="image",
                 )
 
-                print(f"Successfully uploaded to Cloudinary: {upload_result['secure_url']}")
                 return upload_result["secure_url"]  # คืนค่า URL เพื่อเก็บลง Database
 
             else:
@@ -81,658 +110,66 @@ class LineUtils:
                 if not os.path.exists(target_dir):
                     os.makedirs(target_dir, exist_ok=True)
 
-                file_name = f"{message_id}.jpg"
+                file_name = f"{image_id}.jpg"
                 file_path = os.path.join(target_dir, file_name)
 
                 with open(file_path, "wb") as f:
                     f.write(image_bytes)
 
-                print(f"Successfully saved image locally: {file_path}")
                 return file_path
 
         except Exception as e:
-            print(f"Error handling image: {str(e)}")
+            # รูปไม่ถูกเก็บ = รายการที่บันทึกจะไม่มีใบเสร็จแนบ (ผู้ใช้ไม่เห็น error)
+            get_logger().error(
+                module="receipt_upload", message=f"save_receipt_image failed: {e}", user_id=user_id
+            )
             return None
 
     @staticmethod
-    def send_push_notification(
-        user_id: str,
-        content: any,
-        alt_text: str = "แจ้งเตือนจากจดนิด",
-        quick_reply: Optional[QuickReply] = None,
-    ):
+    def create_forecast_text(forecast: dict, only_risky: bool = False) -> Optional[str]:
         """
-        ฟังก์ชันกลางสำหรับส่ง Push Message
-        :param user_id: ID ของผู้ใช้ LINE
-        :param content: ถ้าเป็น str จะส่งเป็น Text, ถ้าเป็น dict จะส่งเป็น Flex
-        :param alt_text: ข้อความที่จะโชว์บน Notification ของมือถือ
+        ข้อความคาดยอดสิ้นเดือนจากผล `DBManagerForecast.get_month_forecast`
+        only_risky=True (ใช้กับ cron) → แสดงเฉพาะหมวดที่เกิน/คาดว่าจะเกิน และคืน None ถ้าไม่มี
         """
-
-        with ApiClient(configuration) as api_client:
-            line_bot_api = MessagingApi(api_client)
-
-            try:
-                # ตรวจสอบว่าเป็นข้อความธรรมดาหรือ Flex
-                if isinstance(content, str):
-                    message = TextMessage(text=content, quickReply=quick_reply)
-                elif isinstance(content, dict):
-                    message = FlexMessage(
-                        altText=alt_text,
-                        contents=FlexContainer.from_dict(content),
-                        quickReply=quick_reply,
-                    )
-                else:
-                    print("Error: Unsupported content type")
-                    return False
-
-                # ส่ง Push Message
-                line_bot_api.push_message(PushMessageRequest(to=user_id, messages=[message]))
-                return True
-
-            except Exception as e:
-                print(f"Failed to send push notification: {str(e)}")
-                return False
-
-    @staticmethod
-    def get_content_line(msg_id: str, line_token: str):
-        line_api = settings.LINE_DATA_API
-        url = f"{line_api}/bot/message/{msg_id}/content"
-
-        headers = {"Authorization": f"Bearer {line_token}"}
-
-        response = requests.get(url, headers=headers)
-        if response.status_code == 200:
-            return response.content  # คืนค่าเป็น binary data (bytes)
-        else:
-            print(f"Error fetching image: {response.connection}")
+        risky = [c for c in forecast["categories"] if c["status"] in ("over", "at_risk")]
+        shown = risky if only_risky else [
+            c for c in forecast["categories"] if c["spent"] or c["budget"]
+        ]
+        if not shown or (only_risky and not risky):
             return None
 
-    @staticmethod
-    def create_dynamic_flex_receipt(
-        data: dict, temp_id: Optional[str] = None, skip_confirm: bool = False
-    ):
-        grand_total = data.get("grand_total", 0)
-        transactions = data.get("transactions")
-        line_liff_id = settings.LINE_LIFF_ID
-
-        # ใช้ตัวเลือกรายการชุดเดียวกับ save_transaction() เพื่อให้บิลที่ผู้ใช้เห็นตรงกับยอดที่บันทึกเสมอ
-        billable_items, _total_matched = select_billable_items(transactions, grand_total)
-
-        try:
-            total = sum(float(t.get("amount", 0)) for t in billable_items)
-            if grand_total is not None and grand_total > 0:
-                diff = total - grand_total
-                if diff > 0:
-                    total = total - diff
-        except Exception as e:
-            print(f"Error calculating total from transactions: {str(e)}")
-            total = 0.0
-
-        cat_map = {
-            "food": "🍔 อาหาร",
-            "อาหาร": "🍔 อาหาร",
-            "travel": "🚗 เดินทาง",
-            "เดินทาง": "🚗 เดินทาง",
-            "shopping": "🛍️ ช้อปปิ้ง",
-            "ช้อปปิ้ง": "🛍️ ช้อปปิ้ง",
-            "เครื่องดื่ม": "☕ เครื่องดื่ม",  # เพิ่มกรณีที่ Typhoon ส่ง 'เครื่องดื่ม' มา
-            "other": "✨ อื่นๆ",
-            "อื่นๆ": "✨ อื่นๆ",
-        }
-
-        cat_icon = {
-            "อาหารและเครื่องดื่ม": "🍔",
-            "การเดินทาง": "🚗",
-            "ช้อปปิ้งและบันเทิง": "🛍️",
-            "ที่อยู่อาศัยและของใช้": "🏠",
-            "อื่นๆ": "✨",
-        }
-
-        item_rows = []
-        for t in billable_items:
-            name = str(t.get("item") or t.get("receiver") or "ไม่ระบุ")
-            amount = float(t.get("amount", 0))
-            # ดึงหมวดหมู่ที่ AI วิเคราะห์มาให้ (ถ้าไม่มีให้เป็น other)
-            cat_code = t.get("category", "other")
-            cat_display = cat_map.get(cat_code, f"{cat_icon.get(cat_code, '')} {cat_code}")
-
-            # แถวรายการสินค้า
-            item_rows.append(
-                {
-                    "type": "box",
-                    "layout": "horizontal",
-                    "contents": [
-                        {"type": "text", "text": name, "size": "sm", "color": "#555555", "flex": 4},
-                        {
-                            "type": "text",
-                            "text": f"฿{amount:,.2f}",
-                            "size": "sm",
-                            "color": "#111111",
-                            "align": "end",
-                            "flex": 2,
-                        },
-                    ],
-                }
-            )
-            # แถวแสดงหมวดหมู่ (ตัวเล็กๆ ใต้รายการ)
-            item_rows.append(
-                {
-                    "type": "text",
-                    "text": f"หมวดหมู่: {cat_display}",
-                    "size": "xs",
-                    "color": "#999999",
-                    "margin": "none",
-                }
-            )
-
-        # 🎨 ไดนามิกปรับแต่งตามสถานะ skip_confirm
-        header_title = "✨ บันทึกสำเร็จเรียบร้อย" if skip_confirm else "ตรวจสอบรายการ"
-        header_color = (
-            "#06C755" if skip_confirm else "#1DB446"
-        )  # ใช้สีเขียวออฟฟิเชียลของ LINE เมื่อจดสำเร็จ
-
-        flex_json = {
-            "type": "bubble",
-            "header": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    {
-                        "type": "text",
-                        "text": header_title,
-                        "color": header_color,
-                        "weight": "bold",
-                        "size": "sm",
-                    },
-                    {
-                        "type": "text",
-                        "text": f"฿ {total:,.2f}",
-                        "weight": "bold",
-                        "size": "xxl",
-                        "margin": "md",
-                    },
-                ],
-            },
-            "body": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    {"type": "separator", "margin": "md"},
-                    {
-                        "type": "box",
-                        "layout": "vertical",
-                        "margin": "lg",
-                        "spacing": "sm",
-                        "contents": item_rows,
-                    },
-                ],
-            },
-        }
-
-        # 🛡️ เงื่อนไข Footer: ถ้าไม่ใช่โหมด Bypass ให้เปิดกล่องปุ่มสำหรับกดยืนยันตามสถาปัตยกรรมเดิม
-        if not skip_confirm:
-            flex_json["footer"] = {
-                "type": "box",
-                "layout": "vertical",
-                "spacing": "sm",
-                "contents": [
-                    {
-                        "type": "button",
-                        "style": "primary",
-                        "color": "#1DB446",
-                        "action": {
-                            "type": "postback",
-                            "label": "✅ ยืนยันบันทึกรายการ",
-                            "data": f"action=confirm&temp_id={temp_id}",
-                        },
-                    },
-                    {
-                        "type": "button",
-                        "style": "secondary",
-                        "color": "#E5E7EB",
-                        "margin": "sm",
-                        "action": {
-                            "type": "uri",
-                            "label": "✏️ แก้ไขรายการ",
-                            "uri": f"https://liff.line.me/{line_liff_id}?path=/edit-temp/{temp_id}",
-                        },
-                    },
-                    {
-                        "type": "button",
-                        "style": "link",
-                        "color": "#FF3B30",
-                        "height": "sm",
-                        "margin": "sm",
-                        "action": {
-                            "type": "postback",
-                            "label": "❌ ยกเลิก",
-                            "data": f"action=cancel&temp_id={temp_id}",
-                        },
-                    },
-                ],
-            }
+        days_left = forecast["days_left"]
+        if risky:
+            header = "⚠️ คาดว่างบจะเกินก่อนสิ้นเดือน"
         else:
-            # ⚡ ถ้าเป็นโหมด Bypass จะดีไซน์ขอบล่างให้คลีน ไม่มีปุ่มรบกวนสายตา
-            flex_json["body"]["contents"].append({"type": "separator", "margin": "xxl"})
+            header = "🔮 คาดการณ์ยอดสิ้นเดือน"
+        lines = [header, f"(เหลืออีก {days_left} วัน)" if days_left else "(วันสุดท้ายของเดือน)"]
 
-        return flex_json
+        for c in shown:
+            lines.append("")
+            lines.append(f"{c['icon']} {c['name']}")
+            budget_part = f" / งบ {c['budget']:,.0f}" if c["budget"] else ""
+            lines.append(f"ใช้ไป {c['spent']:,.0f}{budget_part} บาท")
+            if c["status"] == "over":
+                lines.append(f"🚨 เกินงบแล้ว {c['spent'] - c['budget']:,.0f} บาท")
+            elif days_left:
+                lines.append(f"→ คาดว่าสิ้นเดือน ~{c['projected']:,.0f} บาท")
+                if c["status"] == "at_risk":
+                    cut = (c["projected"] - c["budget"]) / days_left
+                    lines.append(f"💡 ลดลงวันละ ~{cut:,.0f} บาท จะอยู่ในงบ")
 
-    @staticmethod
-    def get_instruction_flex():
-        """สร้าง Flex Message แนะนำวิธีการใช้งานแอป จดนิด"""
-
-        line_liff_id = settings.LINE_LIFF_ID
-        return {
-            "type": "bubble",
-            "header": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    {
-                        "type": "text",
-                        "text": "💡 วิธีใช้ จดนิด (JodNid)",
-                        "weight": "bold",
-                        "color": "#1DB446",
-                        "size": "sm",
-                    }
-                ],
-            },
-            "body": {
-                "type": "box",
-                "layout": "vertical",
-                "spacing": "md",
-                "contents": [
-                    {
-                        "type": "text",
-                        "text": "คุณสามารถบันทึกรายจ่ายได้ง่ายๆ ด้วย 2 วิธีหลักครับ:",
-                        "wrap": True,
-                        "size": "xs",
-                        "color": "#555555",
-                    },
-                    {
-                        "type": "box",
-                        "layout": "vertical",
-                        "margin": "md",
-                        "spacing": "sm",
-                        "contents": [
-                            # วิธีที่ 1: พิมพ์ข้อความ
-                            {
-                                "type": "text",
-                                "text": "1️⃣ พิมพ์รายการและยอดเงิน",
-                                "weight": "bold",
-                                "size": "sm",
-                            },
-                            {
-                                "type": "box",
-                                "layout": "vertical",
-                                "backgroundColor": "#F0F9F4",
-                                "paddingAll": "10px",
-                                "cornerRadius": "md",
-                                "contents": [
-                                    {
-                                        "type": "text",
-                                        "text": "✅ ค่ากะเพรา 60",
-                                        "size": "xs",
-                                        "color": "#1DB446",
-                                    },
-                                    {
-                                        "type": "text",
-                                        "text": "✅ เติมน้ำมัน 1000",
-                                        "size": "xs",
-                                        "color": "#1DB446",
-                                        "margin": "xs",
-                                    },
-                                    {
-                                        "type": "text",
-                                        "text": "✅ เงินเดือนออก 30000",
-                                        "size": "xs",
-                                        "color": "#1DB446",
-                                        "margin": "xs",
-                                    },
-                                ],
-                            },
-                            # วิธีที่ 2: ส่งรูป
-                            {
-                                "type": "text",
-                                "text": "2️⃣ ส่งรูปสลิปโอนเงิน",
-                                "weight": "bold",
-                                "size": "sm",
-                                "margin": "md",
-                            },
-                            {
-                                "type": "text",
-                                "text": "ส่งรูปสลิปจากแอปธนาคารได้ทันที ระบบจะสกัดข้อมูลให้โดยอัตโนมัติครับ",
-                                "wrap": True,
-                                "size": "xs",
-                                "color": "#888888",
-                            },
-                        ],
-                    },
-                    {"type": "separator", "margin": "lg"},
-                    {
-                        "type": "box",
-                        "layout": "vertical",
-                        "margin": "md",
-                        "contents": [
-                            {
-                                "type": "text",
-                                "text": "⚠️ ข้อควรระวัง",
-                                "size": "xs",
-                                "weight": "bold",
-                                "color": "#FF3B30",
-                            },
-                            {
-                                "type": "text",
-                                "text": "• บอทยังไม่รองรับการคุยเล่นทั่วไป\n• ต้องมี 'ชื่อรายการ' และ 'ตัวเลข' เสมอ",
-                                "wrap": True,
-                                "size": "xxs",
-                                "color": "#999999",
-                                "margin": "xs",
-                            },
-                        ],
-                    },
-                ],
-            },
-            "footer": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    {
-                        "type": "button",
-                        "style": "secondary",
-                        "color": "#F0F0F0",
-                        "height": "sm",
-                        "action": {
-                            "type": "uri",
-                            "label": "📊 ดูแดชบอร์ด",
-                            "uri": f"https://liff.line.me/{line_liff_id}",
-                        },
-                    }
-                ],
-            },
-        }
-
-    @staticmethod
-    def create_summary_flex(
-        title: str, data: dict, current_month_spent: float, total_budget: float
-    ):
-        line_liff_id = settings.LINE_LIFF_ID
-
-        bill_total = float(data.get("total_amount", 0.0))
-        summary_by_cat = data.get("summary", {})
-
-        # 🧮 คำนวณสถานะงบประมาณ
-        remaining = max(0.0, total_budget - current_month_spent)
-        percent = (current_month_spent / total_budget * 100) if total_budget > 0 else 0.0
-        bar_color = "#EF4444" if percent > 90 else "#22C55E"
-
-        # 📊 1. ส่วนสรุปยอดแยกตามหมวดหมู่ในบิลนี้
-        cat_nodes = []
-        for cat_name, cat_total in summary_by_cat.items():
-            # ถ้าไม่มีการส่งไอคอนมา ให้ดึงไอคอนพื้นฐานตามความเหมาะสม
-            cat_amount_str = f"฿{cat_total:,.2f}" if cat_total % 1 != 0 else f"฿{cat_total:,.0f}"
-
-            cat_nodes.append(
-                {
-                    "type": "box",
-                    "layout": "horizontal",
-                    "margin": "sm",
-                    "contents": [
-                        {
-                            "type": "text",
-                            "text": f"📊 {cat_name}",
-                            "size": "sm",
-                            "color": "#4B5563",
-                            "flex": 4,
-                        },
-                        {
-                            "type": "text",
-                            "text": cat_amount_str,
-                            "size": "sm",
-                            "color": "#111827",
-                            "align": "end",
-                            "weight": "bold",
-                            "flex": 2,
-                        },
-                    ],
-                }
+        if not only_risky:
+            lines.append("")
+            budget_part = (
+                f" (งบรวม {forecast['total_budget']:,.0f})" if forecast["total_budget"] else ""
             )
-
-        # 2. ประกอบร่างโครงสร้างแบบคลีน
-        return {
-            "type": "bubble",
-            "size": "giga",
-            "body": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    # ส่วนหัวข้อและการจ่ายรอบนี้
-                    {
-                        "type": "text",
-                        "text": title,
-                        "weight": "bold",
-                        "color": "#1DB446",
-                        "size": "sm",
-                    },
-                    {
-                        "type": "text",
-                        "text": f"฿{bill_total:,.2f}"
-                        if bill_total % 1 != 0
-                        else f"฿{bill_total:,.0f}",
-                        "weight": "bold",
-                        "size": "xxl",
-                        "margin": "sm",
-                        "color": "#111827",
-                    },
-                    {"type": "text", "text": "ยอดรวมที่บันทึกในบิลนี้", "size": "xs", "color": "#9CA3AF"},
-                    {"type": "separator", "margin": "lg"},
-                    # แสดงผลแยกหมวดหมู่ทันที ไม่ต้องมีรายการย่อยมาคั่น
-                    {
-                        "type": "text",
-                        "text": "🗂️ แยกเข้าหมวดหมู่",
-                        "size": "xs",
-                        "weight": "bold",
-                        "color": "#1F2937",
-                        "margin": "md",
-                    },
-                    {
-                        "type": "box",
-                        "layout": "vertical",
-                        "margin": "sm",
-                        "spacing": "xs",
-                        "contents": cat_nodes,
-                    },
-                    {"type": "separator", "margin": "lg"},
-                    # Progress Bar ของเดือน
-                    {
-                        "type": "box",
-                        "layout": "vertical",
-                        "margin": "md",
-                        "contents": [
-                            {
-                                "type": "box",
-                                "layout": "horizontal",
-                                "contents": [
-                                    {
-                                        "type": "text",
-                                        "text": f"งบเดือนนี้คงเหลือ: ฿{remaining:,.0f}",
-                                        "size": "xs",
-                                        "color": "#4B5563",
-                                    },
-                                    {
-                                        "type": "text",
-                                        "text": f"ใช้ไป {percent:.1f}%",
-                                        "size": "xs",
-                                        "color": "#4B5563",
-                                        "align": "end",
-                                    },
-                                ],
-                            },
-                            {
-                                "type": "box",
-                                "layout": "vertical",
-                                "margin": "sm",
-                                "backgroundColor": "#E5E7EB",
-                                "height": "8px",
-                                "cornerRadius": "4px",
-                                "contents": [
-                                    {
-                                        "type": "box",
-                                        "layout": "vertical",
-                                        "width": f"{min(percent, 100)}%",
-                                        "backgroundColor": bar_color,
-                                        "height": "8px",
-                                        "cornerRadius": "4px",
-                                        "contents": [],
-                                    }
-                                ],
-                            },
-                        ],
-                    },
-                ],
-            },
-            "footer": {
-                "type": "box",
-                "layout": "vertical",
-                "contents": [
-                    {
-                        "type": "button",
-                        "action": {
-                            "type": "uri",
-                            "label": "ดูรายละเอียดและแยกรายการในแอป",
-                            "uri": f"https://liff.line.me/{line_liff_id}?path=/summary/daily",
-                        },
-                        "style": "primary",
-                        "color": "#111827",
-                        "height": "sm",
-                    }
-                ],
-            },
-        }
-
-    # 2. ฟังก์ชันส่ง (เน้นเรื่องการสื่อสาร)
-    @staticmethod
-    def send_line_reply_v3(
-        reply_token: str,
-        alt_text: str = None,
-        flex_json: dict = None,
-        text: str = None,
-    ):
-        """ส่ง Reply โดยใช้ SDK v3"""
-        with ApiClient(configuration) as api_client:
-            line_bot_api = MessagingApi(api_client)
-
-            # SDK จะช่วย Validate JSON ให้ผ่าน FlexContainer
-            message = None
-            if flex_json:
-                # ใช้ FlexContainer.from_dict เพื่อ Validate JSON ของคุณ
-                message = FlexMessage(altText=alt_text, contents=FlexContainer.from_dict(flex_json))
-            elif text:
-                message = TextMessage(text=text)
-
-            if message:
-                return line_bot_api.reply_message(
-                    ReplyMessageRequest(replyToken=reply_token, messages=[message])
-                )
-
-    @staticmethod
-    def send_loading_indicator_v3(user_id: str, seconds: int = 5):
-        """โชว์ Loading Animation (SDK v3)"""
-        with ApiClient(configuration) as api_client:
-            line_bot_api = MessagingApi(api_client)
-            line_bot_api.show_loading_animation(
-                ShowLoadingAnimationRequest(chatId=user_id, loadingSeconds=seconds)
+            lines.append(f"📊 รวมคาดว่า ~{forecast['total_projected']:,.0f} บาท{budget_part}")
+            lines.append(
+                f"ℹ️ คิดจากอัตราใช้จ่าย {forecast['rate_days']} วันล่าสุด "
+                "ไม่นับรายการก้อนใหญ่ตั้งแต่ 1,000 บาท"
             )
+        return "\n".join(lines)
 
-    @staticmethod
-    def get_line_profile(user_id: str, line_token: str):
-        # GET https://api.line.me/v2/bot/profile/{userId}
-        api = settings.LINE_API
-        url = f"{api}/bot/profile/{user_id}"
-
-        headers = {"Authorization": f"Bearer {line_token}"}
-
-        result = requests.get(url, headers=headers)
-        if result.status_code == 200:
-            data = result.json()  # คืนค่าเป็น dict ที่มี displayName, pictureUrl, statusMessage
-            return data
-        else:
-            print(f"Error fetching profile: {result.status_code} - {result.text}")
-            return None
-
-    @staticmethod
-    def reply_budget_for_use(
-        result: dict,
-        user_id: str,
-        logger: JodNidLogger,
-        post_temp_id: str = None,
-        quick_reply: Optional[QuickReply] = None,
-    ):
-        if result:
-            count = result.get("count", 0)
-            total = result.get("total", 0.0)
-            budgets = result.get("budgets", [])
-
-            # 2. ส่ง Reply ยืนยันการบันทึกสำเร็จก่อน (เพื่อปิด Loading ของ LINE)
-            text_confirm = f"✅ บันทึกสำเร็จ {count} รายการ\n💰 ยอดรวม ฿{total:,.2f}"
-            LineUtils.send_push_notification(
-                user_id=user_id, content=text_confirm, alt_text="บันทึกสำเร็จ", quick_reply=quick_reply
-            )
-            logger.info(
-                module="webhook_postback",
-                message=f"text_confirm: {text_confirm}",
-                user_id=user_id,
-            )
-            # 3. ส่ง Push Message สรุปงบประมาณ (ถ้ามีการตั้งงบไว้)
-            if budgets:
-                for b in budgets:
-                    # คำนวณสถานะ
-                    amount = b["amount"]
-                    spent = b["current_spent"]
-                    percent = (spent / amount) * 100 if amount > 0 else 0
-                    remaining = amount - spent
-
-                    # สร้างข้อความเตือนตามระดับการใช้จ่าย
-                    status_emoji = "📊"
-                    if percent >= 100:
-                        status_emoji = "⚠️ งบเกินแล้ว!"
-                    elif percent >= 80:
-                        status_emoji = "🔔 ใกล้เต็มแล้ว!"
-
-                    budget_msg = (
-                        f"{status_emoji}\n"
-                        f"หมวด: {b['icon']} {b['category_name']}\n"
-                        f"ใช้ไป: {percent:.1f}% (฿{spent:,.2f})\n"
-                        f"คงเหลือ: ฿{remaining:,.2f}"
-                    )
-                    logger.info(
-                        module="webhook_postback",
-                        message=f"budget_msg: {budget_msg}",
-                        user_id=user_id,
-                    )
-                    # ส่งเป็น Push Message (เพราะอาจจะใช้เวลาประมวลผลแยกกัน)
-                    LineUtils.send_push_notification(
-                        user_id, content=budget_msg, alt_text="สรุปยอดใช้จ่าย", quick_reply=quick_reply
-                    )
-
-                    # TIP: ในอนาคตคุณสามารถเปลี่ยนจากส่ง Text เป็นส่ง
-                    # LineUtils.send_line_push_v3(user_id, flex_json=LineUtils.create_budget_flex(b))
-                    # เพื่อความสวยงามได้ครับ
-        else:
-            logger.info(
-                module="webhook_postback",
-                message=f"❌ ไม่พบข้อมูลรายการนี้ หรือถูกบันทึกไปแล้วครับ temp_id: {post_temp_id}",
-                user_id=user_id,
-            )
-            LineUtils.send_push_notification(
-                user_id=user_id,
-                content="❌ ไม่พบข้อมูลรายการนี้ หรือถูกบันทึกไปแล้วครับ",
-                alt_text="ไม่พบข้อมูล",
-                quick_reply=quick_reply,
-            )
-
-
-class Utilities:
     @staticmethod
     def get_daily_usage(session: Session, user_id: str):
         """เช็คว่าวันนี้มีการจดหรือยัง และดึงยอดรวม"""
@@ -882,7 +319,7 @@ class Utilities:
             img.save(img_byte_arr, format="JPEG", quality=quality)
             return img_byte_arr.getvalue()  # คืนค่ากลับเป็น bytes
         except Exception as e:
-            print(f"Image Preprocessing Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"pre_process failed: {e}")
             return image_data
 
     @staticmethod
@@ -899,7 +336,7 @@ class Utilities:
                 return False
             return (height / float(width)) >= aspect_threshold
         except Exception as e:
-            print(f"Image Aspect Check Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"aspect check failed: {e}")
             return False
 
     @staticmethod
@@ -1012,7 +449,7 @@ class Utilities:
 
             return chunks if chunks else [image_data]
         except Exception as e:
-            print(f"Image Split Error: {e}")
+            get_logger().error(module="image_preprocess", message=f"split image failed: {e}")
             return [image_data]
 
     @staticmethod
@@ -1040,6 +477,14 @@ class Utilities:
                     return val
 
             return val
+
+    @staticmethod
+    def feature_enabled(key: str) -> bool:
+        """
+        สวิตช์เปิด-ปิดฟีเจอร์จาก admin console (`is_..._active` = true คือเปิด)
+        ค่าเริ่มต้นคือ "เปิด" เสมอ เพื่อให้ระบบยังทำงานได้แม้ยังไม่ได้สร้าง config ตัวนั้น
+        """
+        return bool(Utilities.get_config_value(key=key, default=True))
 
     @staticmethod
     def clear_config_cache():
@@ -1106,7 +551,11 @@ class Utilities:
             )
             return session.exec(statement).all()
         except Exception as e:
-            print(f"Error in get_user_accessible_categories: {str(e)}")
+            get_logger().error(
+                module="categories",
+                message=f"get_user_accessible_categories failed: {e}",
+                user_id=user_id,
+            )
             return []
 
     @staticmethod

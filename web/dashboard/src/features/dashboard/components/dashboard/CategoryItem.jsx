@@ -1,88 +1,53 @@
-import { useState } from "react";
+// แถวหมวดในหน้า "งบ": แถบ % งบ + ยอดเหลือ/เกิน — สีแถบบอกสถานะ (เกิน = แดง, เกิน 90% = ส้ม)
+// ขีดบนแถบ = ควรใช้ถึงวันนี้กี่ % ถ้าใช้เท่าๆ กันทุกวัน (ความหมายเดียวกับขีดขาวบนวงแหวนด้านบน)
+const categoryStatus = (cat) => {
+  if (cat.remaining < 0) return "over";
+  if (cat.percent > 90) return "warning";
+  return "ok";
+};
 
-export const CategoryItem = ({ cat }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const isWarning = cat.percent > 90;
+const STYLE = {
+  over: { bar: "bg-red-600", text: "text-red-700" },
+  warning: { bar: "bg-amber-500", text: "text-amber-800" },
+  ok: { bar: "bg-primary", text: "text-ink-secondary" },
+};
+
+export const CategoryItem = ({ cat, pacePercent }) => {
+  const status = categoryStatus(cat);
+  const style = STYLE[status];
+  const fill = Math.min(Math.max(cat.percent, 0), 100);
 
   return (
-    <div
-      className={`p-3 -mx-3 rounded-3xl transition-all duration-300 ${isExpanded ? "bg-slate-50" : "bg-transparent"}`}
-    >
-      {/* ส่วนบน: คลิกเพื่อกางออก */}
-      <div
-        className="flex justify-between items-start cursor-pointer group"
-        onClick={() => setIsExpanded(!isExpanded)}
+    <li className="flex items-start gap-3 py-3.5 first:pt-1 last:pb-1">
+      <span
+        className="size-10 shrink-0 rounded-card bg-[#f5f5f5] flex items-center justify-center text-lg"
+        aria-hidden="true"
       >
-        <div className="flex items-center gap-3">
-          <span className="text-2xl bg-white w-12 h-12 flex items-center justify-center rounded-2xl shadow-sm border border-gray-50 group-active:scale-95 transition-transform">
-            {cat.icon}
-          </span>
-          <div>
-            <p className="text-sm font-bold text-gray-800">{cat.name}</p>
-            <p className="text-[10px] text-gray-400">
-              {cat.percent.toFixed(0)}% ของงบหมวดนี้
-            </p>
-          </div>
-        </div>
-        <div className="text-right">
-          <p className="text-sm font-black text-gray-900">
-            ฿{cat.spent.toLocaleString()}
+        {cat.icon}
+      </span>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-[15px] font-semibold text-ink truncate">{cat.name}</p>
+          <p className={`shrink-0 text-sm font-bold ${style.text}`}>
+            {status === "over"
+              ? `เกินงบ ฿${Math.abs(cat.remaining).toLocaleString()}`
+              : `เหลือ ฿${cat.remaining.toLocaleString()}`}
           </p>
-          <div className="flex items-center justify-end gap-1">
-            <p className="text-[9px] text-gray-400 font-medium uppercase tracking-tighter">
-              รายละเอียด
-            </p>
-            {/* Icon ลูกศร หมุนตามสถานะ */}
-            <svg
-              className={`w-2.5 h-2.5 text-gray-400 transition-transform duration-300 ${isExpanded ? "rotate-180" : ""}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="3"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
+        </div>
+        <div className="mt-0.5 flex justify-between text-xs text-ink-mute">
+          <span>
+            ฿{cat.spent.toLocaleString()} / ฿{cat.limit.toLocaleString()}
+          </span>
+          <span>{Math.round(cat.percent)}%</span>
+        </div>
+        <div className="relative mt-2 h-2 rounded-full bg-[#ececec]" aria-hidden="true">
+          <div className={`h-full rounded-full ${style.bar}`} style={{ width: `${fill}%` }} />
+          <span
+            className="absolute -top-0.5 -bottom-0.5 w-0.5 rounded-full bg-ink/70"
+            style={{ left: `calc(${pacePercent}% - 1px)` }}
+          />
         </div>
       </div>
-
-      {/* Progress Bar (แสดงตลอดเวลา) */}
-      <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden mt-3">
-        <div
-          className={`h-full transition-all duration-700 ${isWarning ? "bg-orange-500" : "bg-indigo-500"}`}
-          style={{ width: `${Math.min(cat.percent, 100)}%` }}
-        ></div>
-      </div>
-
-      {/* ส่วนที่ Expand ออกมา: แสดงข้อมูลเจาะลึก */}
-      <div
-        className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? "max-h-20 opacity-100 mt-4" : "max-h-0 opacity-0"}`}
-      >
-        <div className="grid grid-cols-2 gap-2 pb-1">
-          <div className="bg-white/60 p-2 rounded-xl border border-gray-100">
-            <p className="text-[9px] text-gray-400 uppercase font-bold">
-              งบที่ตั้งไว้
-            </p>
-            <p className="text-xs font-bold text-gray-700">
-              ฿{cat.limit.toLocaleString()}
-            </p>
-          </div>
-          <div className="bg-white/60 p-2 rounded-xl border border-gray-100">
-            <p className="text-[9px] text-gray-400 uppercase font-bold">
-              คงเหลือจริง
-            </p>
-            <p
-              className={`text-xs font-bold ${cat.remaining < 0 ? "text-red-500" : "text-green-600"}`}
-            >
-              ฿{cat.remaining.toLocaleString()}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+    </li>
   );
 };

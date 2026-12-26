@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import useTransactionStore from "../../transactions/store/useTransectionStore";
 import api from "../../../common/lib/api";
 import { useWebAuthStore } from "../../webapp/auth/store/web_auth.store";
+import { homePath } from "../../../common/lib/homePath";
 
 export const ICON_OPTIONS = [
   "📦",
@@ -35,7 +36,7 @@ export const budgetEntries = (budgets) =>
 /**
  * logic ทั้งหมดของหน้าตั้งค่าเริ่มต้น (โหลดหมวด/งบ, เพิ่มหมวด, บันทึกงบ, บันทึกสถานะ onboard)
  *
- * หน้าจอ LIFF กับ web หน้าตาต่างกันได้เต็มที่ แต่การเรียก API ที่แตะงบต้องอยู่ที่นี่ที่เดียว
+ * หน้าจอมือถือกับจอคอมหน้าตาต่างกันได้เต็มที่ แต่การเรียก API ที่แตะงบต้องอยู่ที่นี่ที่เดียว
  * (verify_pipeline ตรวจว่าไฟล์หน้าจอไม่เรียก API เอง)
  */
 export const useOnboarding = (userId) => {
@@ -169,7 +170,7 @@ export const useOnboarding = (userId) => {
       return;
     }
     setSaved(true);
-    setTimeout(() => navigate("/"), 1200);
+    setTimeout(() => navigate(homePath()), 1200);
   };
 
   return {

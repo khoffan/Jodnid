@@ -3,14 +3,16 @@
 import csv
 import io
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from sqlmodel import Session, func, or_, select
+from sqlalchemy import case, update
+from sqlmodel import Session, col, func, or_, select
 
+from helper.logger import get_logger
 from model.db.billable import select_billable_items
 from model.db.categories import DBManagerCategories
-from model.models import Attachments, Categories, TempTransactions, Transactions, UserBudget
+from model.models import Attachments, Categories, Transactions, UserBudget
 
 
 def _resolve_transaction_date(raw_date: Any, now: datetime) -> datetime:
@@ -33,42 +35,6 @@ def _resolve_transaction_date(raw_date: Any, now: datetime) -> datetime:
 
 
 class DBManagerTransactions:
-    @staticmethod
-    def save_temp_transaction(
-        session: Session,
-        user_id: str,
-        raw_data: List[Dict[str, Any]],
-        attachment_id: str = None,
-        source_type: str = "text",
-    ):
-        try:
-            temp_entry = TempTransactions(
-                user_id=user_id,
-                raw_data=raw_data,
-                attachment_id=attachment_id,
-                source_type=source_type,
-            )
-            session.add(temp_entry)
-            session.commit()
-            session.refresh(temp_entry)
-            return temp_entry.id
-        except Exception as e:
-            print(f"Error in save_temp_transaction: {str(e)}")
-            return None
-
-    @staticmethod
-    def delete_temp_transaction(session: Session, temp_id: str):
-        try:
-            temp = session.get(TempTransactions, temp_id)
-            if temp:
-                session.delete(temp)
-                session.commit()
-                return True
-            return False
-        except Exception as e:
-            print(f"Error in delete_temp_transaction: {str(e)}")
-            return False
-
     @staticmethod
     def undo_transaction(session: Session, user_id: str, undo_token: str):
         try:
@@ -112,22 +78,22 @@ class DBManagerTransactions:
                 )
                 budget = session.exec(budget_statement).first()
                 if budget:
-                    budget.current_spent = max(0.0, budget.current_spent - amount_to_reduce)
-                    session.add(budget)
+                    DBManagerTransactions._add_spent(session, budget.id, -amount_to_reduce)
 
             session.commit()
             return True
         except Exception as e:
-            print(f"Error in undo_transaction: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"undo_transaction failed: {e}",
+                user_id=user_id,
+            )
             return False
 
-    # บันทึกจากชั่วคร่าวเข้าตารางจริง (รองรับทั้งกรณีมี Temp และไม่มี Temp)
-
-
+    # บันทึกรายการเข้าตารางจริง + ตัดงบที่หมวดแม่
     @staticmethod
     def save_transaction(
         session: Session,
-        temp: TempTransactions = None,
         user_id: str = None,
         edit: bool = False,
         items: List[Dict[str, Any]] = None,
@@ -136,8 +102,7 @@ class DBManagerTransactions:
         undo_token: str = None,
         grand_total: float = None,
     ):
-        # 🎯 หา user_id หลักที่จะใช้ในลูปนี้
-        current_user_id = temp.user_id if temp else user_id
+        current_user_id = user_id
 
         # 1. ดึงหมวด "อื่นๆ" ของระบบ (Global Fallback)
         statement_other = select(Categories).where(
@@ -158,14 +123,7 @@ class DBManagerTransactions:
         now = datetime.now()
         batch_undo_token = undo_token or str(uuid.uuid4())
 
-        if edit:
-            raw_data = items
-        elif temp is None:
-            raw_data = items
-        else:
-            raw_data = temp.raw_data.get("transactions", [])
-            if grand_total is None:
-                grand_total = temp.raw_data.get("grand_total")
+        raw_data = items
 
         # เผื่อผู้เรียกส่งก้อน dict เต็มๆ มาแทนที่จะแกะ transactions ออกมาก่อน
         if isinstance(raw_data, dict):
@@ -180,34 +138,8 @@ class DBManagerTransactions:
 
         for item in billable_items:
 
-            # ล้างช่องว่างหัวท้ายที่ AI อาจจะแถมมา
-            raw_cat_name = str(item.get("category", "อื่นๆ")).strip()
-            # 🧹 STEP SPACES SPLIT NORMALIZATION
-            # ถ้า AI ส่งมาเป็น "🍔 อาหารและเครื่องดื่ม" การ split(" ") จะได้เป็น ["🍔", "อาหารและเครื่องดื่ม"]
-            parts = raw_cat_name.split(" ")
-            
-            if len(parts) > 1:
-                # ถ้ารูปแบบมีช่องว่างคั่น ให้ดึงคำสุดท้ายที่เป็นชื่อหมวดหมู่ดิบๆ มาใช้
-                clean_cat_name = parts[-1].strip()
-            else:
-                # ถ้าไม่มีช่องว่าง (ส่งมาแค่ชื่อปกติ) ก็ใช้ค่าเดิมได้เลย
-                clean_cat_name = raw_cat_name
-
-            # 🚨 Fallback กันเหนียวเผื่อตัดแล้วได้ค่าว่าง
-            if not clean_cat_name:
-                clean_cat_name = "อื่นๆ"
-
-            # 2. 🎯 ค้นหาตรงๆ ในตาราง Categories (สโคปเฉพาะ Global + Only User)
-            target_cat = session.exec(
-                select(Categories).where(
-                    Categories.name == clean_cat_name,
-                    or_(
-                        Categories.user_id.is_(None),  # หมวดหมู่ส่วนกลาง
-                        Categories.user_id == current_user_id,  # หรือหมวดหมู่ Custom ของผู้ใช้คนนี้
-                    ),
-                )
-            ).first()
-            print(f"Matching category for '{raw_cat_name}': {target_cat.name if target_cat else 'Not Found'}")
+            raw_cat_name = str(item.get("category", "อื่นๆ"))
+            target_cat = DBManagerTransactions._find_category(session, raw_cat_name, current_user_id)
             # 3. ถ้า AI ดื้อหรือหลุดพิมพ์หมวดหมู่นอกเหนือจากที่สั่ง ให้หลุดเข้า "อื่นๆ" ของระบบ
             if not target_cat:
                 target_cat = default_parent
@@ -229,9 +161,7 @@ class DBManagerTransactions:
                 transaction_date=tx_date,
                 source_type=item.get("source_type", "text"),
                 is_confirmed=not skip_confirm,
-                attachment_id=attachment_id
-                if attachment_id
-                else (temp.attachment_id if temp else None),
+                attachment_id=attachment_id,
                 undo_token=batch_undo_token,
             )
             session.add(new_tx)
@@ -246,21 +176,16 @@ class DBManagerTransactions:
                     UserBudget.year == tx_date.year,
                 )
                 budget = session.exec(statement_b).first()
-                print(f"Budget before update: {budget}")
             if budget:
-                budget.current_spent += amount
-                session.add(budget)
+                DBManagerTransactions._add_spent(session, budget.id, amount)
                 processed_parent_ids.add(budget.id)
 
             total_amount += amount
             item_count += 1
 
-        # ลบ Temp และ Commit
-        if temp is not None:
-            session.delete(temp)
         session.commit()
 
-        # 6. ดึงข้อมูล Budget ที่อัปเดตแล้วส่งกลับไปแสดงผลบน LINE Flex Message
+        # 6. ดึงข้อมูล Budget ที่อัปเดตแล้วส่งกลับ (หน้าเว็บเตือนหมวดที่เกินงบ)
         for b_id in processed_parent_ids:
             b = session.get(UserBudget, b_id)
             if b:
@@ -283,11 +208,107 @@ class DBManagerTransactions:
             "total_matched": total_matched,
         }
 
-    # --- 3. ย้ายข้อมูลจาก Temp ไปเป็น Transaction จริง (รองรับ Category และ Attachment) ---
+    @staticmethod
+    def _find_category(session: Session, raw_name: str, user_id: str) -> Optional[Categories]:
+        """หาหมวดจากชื่อที่ AI/หน้าเว็บส่งมา (ของส่วนกลาง + ของผู้ใช้คนนี้) — ไม่เจอคืน None"""
+        raw_name = raw_name.strip()
+        # AI ชอบส่ง "🍔 อาหารและเครื่องดื่ม" มา → เอาคำสุดท้ายหลังช่องว่างเป็นชื่อหมวด
+        clean_name = raw_name.split(" ")[-1].strip() or "อื่นๆ"
+        return session.exec(
+            select(Categories).where(
+                Categories.name == clean_name,
+                or_(Categories.user_id.is_(None), Categories.user_id == user_id),
+            )
+        ).first()
+
+    @staticmethod
+    def recategorize_batch(
+        session: Session, user_id: str, undo_token: str, categories: Dict[str, str]
+    ) -> int:
+        """ย้ายหมวดรายการในชุดที่บันทึกไปแล้ว (จัดหมวดเบื้องหลังของช่องพิมพ์เร็ว) คืนจำนวนที่ย้าย
+
+        แตะเฉพาะรายการที่ยังอยู่หมวด "อื่นๆ" — ถ้าผู้ใช้แก้หมวดเองหรือกดเลิกทำไปก่อน AI ตอบ จะไม่ทับ
+        ย้ายงบผ่าน `_adjust_budget` (คืนงบหมวดเดิม แล้วตัดหมวดใหม่)
+        """
+        rows = session.exec(
+            select(Transactions, Categories)
+            .join(Categories, Transactions.category_id == Categories.id)
+            .where(Transactions.user_id == user_id, Transactions.undo_token == undo_token)
+        ).all()
+        moved = 0
+        for tx, current in rows:
+            raw = categories.get(tx.item_name)
+            if raw is None or current.name != "อื่นๆ":
+                continue
+            target = DBManagerTransactions._find_category(session, raw, user_id)
+            if not target or target.id == tx.category_id:
+                continue
+            DBManagerTransactions._adjust_budget(session, tx, -1)
+            tx.category_id = target.id
+            DBManagerTransactions._adjust_budget(session, tx, +1)
+            session.add(tx)
+            moved += 1
+        session.commit()
+        return moved
+
+    @staticmethod
+    def find_recent_scan_duplicate(
+        session: Session, user_id: str, total: float, now: Optional[datetime] = None, days: int = 7
+    ) -> Optional[Dict[str, Any]]:
+        """ชุดรายการจากรูป (มีไฟล์แนบ) ที่ยอดรวมเท่ากับ `total` ภายใน `days` วันที่ผ่านมา — ไว้เตือนสลิปซ้ำ
+
+        เทียบทั้งชุด (undo_token เดียวกัน) เพราะใบเสร็จหลายบรรทัดถูกแยกเป็นหลายแถว และส่วนลดถูกกระจายไปแล้ว
+        ผลรวมของชุดจึงเท่ากับยอดสุทธิของใบ — เป็นแค่คำเตือน จ่ายยอดเท่ากันซ้ำได้จริง ไม่บล็อกการบันทึก
+        """
+        if not total or total <= 0:
+            return None
+        since = (now or datetime.now()) - timedelta(days=days)
+        batch_total = func.sum(Transactions.amount)
+        row = session.exec(
+            select(
+                func.min(Transactions.item_name),
+                func.count(),
+                batch_total,
+                func.max(Transactions.transaction_date),
+            )
+            .where(
+                Transactions.user_id == user_id,
+                col(Transactions.attachment_id).is_not(None),
+                col(Transactions.undo_token).is_not(None),
+                Transactions.transaction_date >= since,
+            )
+            .group_by(Transactions.undo_token)
+            .having(func.abs(batch_total - total) < 0.01)
+            .order_by(func.max(Transactions.transaction_date).desc())
+        ).first()
+        if not row:
+            return None
+        item_name, count, amount, date = row
+        return {"item_name": item_name, "count": count, "total": round(amount, 2), "date": date}
+
+    @staticmethod
+    def get_batch_categories(
+        session: Session, user_id: str, undo_token: str
+    ) -> List[Dict[str, Any]]:
+        """หมวดปัจจุบันของรายการในชุดเดียวกัน — หน้าเว็บถามซ้ำเพื่ออัปเดต badge หลัง AI จัดหมวดเสร็จ"""
+        rows = session.exec(
+            select(Transactions, Categories)
+            .join(Categories, Transactions.category_id == Categories.id)
+            .where(Transactions.user_id == user_id, Transactions.undo_token == undo_token)
+        ).all()
+        return [
+            {
+                "item_name": tx.item_name,
+                "category_name": cat.name,
+                "category_icon": cat.icon or "🏷️",
+            }
+            for tx, cat in rows
+        ]
+
+    # --- 3. จุดเข้าที่ route/รายการประจำเรียก (กันไม่ให้ exception หลุดไปถึงผู้ใช้) ---
     @staticmethod
     def confirm_and_save_transaction(
         session: Session,
-        temp_id: str = None,
         user_id: str = None,
         edit: bool = False,
         items: List[Dict[str, Any]] = None,
@@ -297,37 +318,26 @@ class DBManagerTransactions:
         grand_total: float = None,
     ):
         try:
-            # 1. ดึงข้อมูลชั่วคราว
-            if temp_id is None and items is not None:
-                return DBManagerTransactions.save_transaction(
-                    session=session,
-                    temp=None,
-                    user_id=user_id,
-                    edit=edit,
-                    items=items,
-                    skip_confirm=skip_confirm,
-                    attachment_id=attachment_id,
-                    undo_token=undo_token,
-                    grand_total=grand_total,
-                )
-            else:
-                temp = session.get(TempTransactions, temp_id)
-                if not temp:
-                    return False
-                return DBManagerTransactions.save_transaction(
-                    session=session,
-                    temp=temp,
-                    user_id=None,
-                    edit=edit,
-                    items=items,
-                    skip_confirm=skip_confirm,
-                    undo_token=undo_token,
-                )
+            if items is None:
+                return False
+            return DBManagerTransactions.save_transaction(
+                session=session,
+                user_id=user_id,
+                edit=edit,
+                items=items,
+                skip_confirm=skip_confirm,
+                attachment_id=attachment_id,
+                undo_token=undo_token,
+                grand_total=grand_total,
+            )
         except Exception as e:
-            print(f"Error in confirm_and_save_transaction: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"confirm_and_save_transaction failed: {e}",
+                user_id=user_id,
+            )
             return False
 
-    # --- 4. บันทึก Metadata ของรูปภาพ ---
     @staticmethod
     def create_attachment_record(
         session: Session, user_id: str, file_path: str, file_type: str = "image/jpeg"
@@ -344,35 +354,19 @@ class DBManagerTransactions:
             session.refresh(new_attachment)
             return new_attachment.id
         except Exception as e:
-            print(f"Error in create_attachment_record: {str(e)}")
-            return None
-
-    # ดึงข้อมูล temp transaction เพื่อแสดงผลก่อนยืนยัน (กรณีมี temp_id)
-    @staticmethod
-    def get_temp_transaction_data(session: Session, temp_id):
-        try:
-            statement = select(TempTransactions).where(TempTransactions.id == temp_id)
-            return session.exec(statement).first()
-        except Exception as e:
-            print(f"Error in get_temp_transaction_data: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"create_attachment_record failed: {e}",
+                user_id=user_id,
+            )
             return None
 
     @staticmethod
-    def get_user_temp_transaction(
-        session: Session, temp_id: str, user_id: str
-    ) -> TempTransactions | None:
-        """คืน temp ที่ยังไม่หมดอายุและเป็นของ `user_id` เท่านั้น ไม่งั้นคืน None
+    def owns_attachment(session: Session, attachment_id: str, user_id: str) -> bool:
+        """attachment_id ที่ client ส่งมาต้องเป็นรูปของผู้ใช้คนนั้นเอง"""
+        attachment = session.get(Attachments, attachment_id)
+        return attachment is not None and attachment.user_id == user_id
 
-        ไม่แยกกรณี "ไม่มี" กับ "เป็นของคนอื่น" เพื่อไม่ให้เดา temp_id ของคนอื่นได้
-        """
-        temp = session.get(TempTransactions, temp_id)
-        if not temp or temp.user_id != user_id:
-            return None
-        if temp.expires_at and temp.expires_at < datetime.utcnow():
-            return None
-        return temp
-
-    # ---------------------------------------------------------------- web app: ประวัติ/แก้/ลบ/export
     @staticmethod
     def _adjust_budget(session: Session, tx: Transactions, sign: int) -> None:
         """ปรับ `current_spent` ตามรายการนี้: sign=+1 ตัดงบ, -1 คืนงบ (ไม่ต่ำกว่า 0)
@@ -393,8 +387,22 @@ class DBManagerTransactions:
             )
         ).first()
         if budget:
-            budget.current_spent = max(0.0, budget.current_spent + sign * tx.amount)
-            session.add(budget)
+            DBManagerTransactions._add_spent(session, budget.id, sign * tx.amount)
+
+    @staticmethod
+    def _add_spent(session: Session, budget_id: int, delta: float) -> None:
+        """บวก/ลบ `current_spent` ใน DB ตรงๆ (ไม่ต่ำกว่า 0)
+
+        ห้ามอ่านค่ามาบวกใน Python แล้วเขียนกลับ — route เป็น def รันขนานใน threadpool
+        บันทึกพร้อมกันสองคำขอจะเขียนทับกันจนยอดหาย (lost update)
+        """
+        new_spent = UserBudget.current_spent + delta
+        session.execute(
+            update(UserBudget)
+            .where(UserBudget.id == budget_id)
+            .values(current_spent=case((new_spent < 0, 0.0), else_=new_spent))
+            .execution_options(synchronize_session=False)
+        )
 
     @staticmethod
     def _transaction_view(tx: Transactions, category: Optional[Categories]) -> Dict[str, Any]:
@@ -419,18 +427,35 @@ class DBManagerTransactions:
         category_id: Optional[int] = None,
         limit: Optional[int] = 50,
         offset: int = 0,
+        q: Optional[str] = None,
+        min_amount: Optional[float] = None,
+        max_amount: Optional[float] = None,
+        all_time: bool = False,
     ) -> Dict[str, Any]:
         """ประวัติรายการของผู้ใช้ในเดือนหนึ่ง (ใหม่สุดก่อน) + จำนวนทั้งหมด + ยอดรับ/จ่ายของทั้งเดือน
 
         ใช้ outer join เพื่อไม่ให้รายการที่ไม่มีหมวดหายไป และกรองหมวดแม่แล้วรวมหมวดลูกด้วย
+        ค้นหา: `q` ตรงกับชื่อรายการหรือชื่อหมวด, ช่วงยอด, `all_time` = ไม่จำกัดเดือน
         """
-        month_start = datetime(year, month, 1)
-        next_month = datetime(year + month // 12, month % 12 + 1, 1)
-        filters = [
-            Transactions.user_id == user_id,
-            Transactions.transaction_date >= month_start,
-            Transactions.transaction_date < next_month,
-        ]
+        filters = [Transactions.user_id == user_id]
+        if not all_time:
+            month_start = datetime(year, month, 1)
+            next_month = datetime(year + month // 12, month % 12 + 1, 1)
+            filters += [
+                Transactions.transaction_date >= month_start,
+                Transactions.transaction_date < next_month,
+            ]
+        if q:
+            filters.append(
+                or_(
+                    col(Transactions.item_name).contains(q, autoescape=True),
+                    col(Categories.name).contains(q, autoescape=True),
+                )
+            )
+        if min_amount is not None:
+            filters.append(Transactions.amount >= min_amount)
+        if max_amount is not None:
+            filters.append(Transactions.amount <= max_amount)
         if category_id is not None:
             filters.append(
                 or_(Transactions.category_id == category_id, Categories.parent_id == category_id)
@@ -561,5 +586,8 @@ class DBManagerTransactions:
             statement = select(Transactions).where(Transactions.id == transaction_id)
             return session.exec(statement).first()
         except Exception as e:
-            print(f"Error in get_transaction_by_id: {str(e)}")
+            get_logger().error(
+                module="db_transactions",
+                message=f"get_transaction_by_id failed: {e}",
+            )
             return None

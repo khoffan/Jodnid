@@ -11,7 +11,8 @@ const useMonitoringStore = create((set, get) => ({
   logTotal: 0,
   logOffset: 0,
   logModules: [],
-  filters: { level: "", module: "", search: "" },
+  // user = line_user_id (มาจากลิงก์ "ดู log ของผู้ใช้นี้" ในหน้า Users)
+  filters: { level: "", module: "", search: "", days: "", user: "" },
   isLoading: false,
   error: null,
 
@@ -24,20 +25,36 @@ const useMonitoringStore = create((set, get) => ({
     }
   },
 
+  // error ล่าสุดสำหรับหน้า Overview — แยก state จาก logs เพื่อไม่ไปทับ filter ของหน้า Logs
+  recentErrors: [],
+  fetchRecentErrors: async (limit = 5) => {
+    try {
+      const response = await api.get("/api/administrator/logs", {
+        params: { level: "ERROR", limit, offset: 0 },
+      });
+      set({ recentErrors: response.data.data.items });
+    } catch {
+      set({ recentErrors: [] });
+    }
+  },
+
   setFilter: (patch) => {
     set({ filters: { ...get().filters, ...patch } });
     get().fetchLogs(0);
   },
 
-  fetchLogs: async (offset = 0) => {
-    set({ isLoading: true });
-    const { level, module, search } = get().filters;
+  // silent: อัปเดตอัตโนมัติ — ไม่ขึ้น "กำลังโหลด" ทับตารางเดิม
+  fetchLogs: async (offset = 0, { silent = false } = {}) => {
+    if (!silent) set({ isLoading: true });
+    const { level, module, search, days, user } = get().filters;
     try {
       const response = await api.get("/api/administrator/logs", {
         params: {
           level: level || undefined,
           module: module || undefined,
           search: search || undefined,
+          days: days || undefined,
+          line_user_id: user || undefined,
           limit: PAGE_SIZE,
           offset,
         },

@@ -1,82 +1,82 @@
-import { Camera, Database, MessageSquare, Wrench } from "lucide-react";
+import { shortTime } from "../../../common/lib/format";
 
-const STATE_STYLE = {
-  ok: { dot: "bg-green-500", chip: "bg-green-500" },
-  warn: { dot: "bg-amber-500", chip: "bg-amber-500" },
-  down: { dot: "bg-red-500", chip: "bg-red-500" },
-  unknown: { dot: "bg-gray-400", chip: "bg-gray-400" },
+const DOT = {
+  ok: "bg-green-600",
+  warn: "bg-amber-600",
+  down: "bg-red-600",
+  unknown: "bg-gray-400",
 };
 
-const buildItems = (status) => {
-  if (!status) {
-    return [
-      { label: "Database", value: "ไม่ทราบสถานะ", icon: <Database />, state: "unknown" },
-      { label: "LINE API", value: "ไม่ทราบสถานะ", icon: <MessageSquare />, state: "unknown" },
-      { label: "OCR", value: "ไม่ทราบสถานะ", icon: <Camera />, state: "unknown" },
-      { label: "Maintenance", value: "ไม่ทราบสถานะ", icon: <Wrench />, state: "unknown" },
-    ];
-  }
+// cron ที่รันล่าสุด (ตัวไหนก็ได้) + เตือนถ้าวันนั้นถูกเรียกซ้ำ
+const latestCron = (cron = []) =>
+  cron
+    .filter((job) => job.last_run)
+    .sort((a, b) => String(b.last_run).localeCompare(String(a.last_run)))[0];
 
+const buildItems = (status, metrics) => {
+  if (!status) {
+    return ["Database", "Web Push", "OCR / Text", "Maintenance", "Cron ล่าสุด"].map((label) => ({
+      label,
+      value: "ไม่ทราบสถานะ",
+      state: "unknown",
+    }));
+  }
   const features = status.features ?? {};
+  const cron = latestCron(metrics?.cron);
+  const latency = status.database?.latency_ms;
+  const devices = metrics?.push_devices;
   return [
     {
       label: "Database",
-      value: status.database?.detail ?? "-",
-      icon: <Database />,
+      value: status.database?.ok
+        ? `เชื่อมต่อได้${latency != null ? ` · ${latency} ms` : ""}`
+        : status.database?.detail ?? "-",
       state: status.database?.ok ? "ok" : "down",
     },
     {
-      label: "LINE API",
-      value: status.line_api?.detail ?? "-",
-      icon: <MessageSquare />,
-      state: status.line_api?.ok ? "ok" : "down",
+      label: "Web Push",
+      value: status.web_push?.ok
+        ? `พร้อมส่ง${devices != null ? ` · ${devices.toLocaleString()} เครื่อง` : ""}`
+        : status.web_push?.detail ?? "-",
+      state: status.web_push?.ok ? "ok" : "down",
     },
     {
-      label: "OCR / ข้อความ",
-      value: `${features.is_ocr_active ? "เปิด" : "ปิด"} / ${
-        features.is_text_active ? "เปิด" : "ปิด"
-      }`,
-      icon: <Camera />,
+      label: "OCR / Text",
+      value: `OCR ${features.is_ocr_active ? "เปิด" : "ปิด"} · ข้อความ${features.is_text_active ? "เปิด" : "ปิด"}`,
       state: features.is_ocr_active && features.is_text_active ? "ok" : "warn",
     },
     {
       label: "Maintenance",
       value: features.is_maintenance_mode ? "กำลังปรับปรุง" : "ให้บริการปกติ",
-      icon: <Wrench />,
       state: features.is_maintenance_mode ? "warn" : "ok",
+    },
+    {
+      label: "Cron ล่าสุด",
+      value: cron ? `${cron.path} · ${shortTime(cron.last_run)}` : "ยังไม่เคยรัน",
+      state: !cron ? "unknown" : cron.runs_that_day > 1 || cron.level === "ERROR" ? "warn" : "ok",
     },
   ];
 };
 
-export const StatusCards = ({ status }) => {
-  const statusItems = buildItems(status);
-
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-      {statusItems.map((item) => {
-        const style = STATE_STYLE[item.state] ?? STATE_STYLE.unknown;
-        return (
-          <div
-            key={item.label}
-            className="bg-gray-50 border border-gray-100 rounded-xl shadow-sm p-4"
-          >
-            <div className="flex flex-row items-center gap-4">
-              <div className={`p-3 ${style.chip} rounded-xl text-white shadow-md`}>
-                {item.icon}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs text-gray-500 font-medium">{item.label}</p>
-                <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${style.dot}`}></span>
-                  <p className="text-lg font-bold text-gray-800 truncate" title={item.value}>
-                    {item.value}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
+// แถบสถานะระบบแถวเดียว — จุดสีบอกสถานะ ข้อความบอกรายละเอียด
+export const StatusCards = ({ status, metrics }) => (
+  <section
+    aria-label="สถานะระบบ"
+    className="bg-white border border-line rounded-[14px] grid grid-cols-5"
+  >
+    {buildItems(status, metrics).map((item, index) => (
+      <div
+        key={item.label}
+        className={`px-[18px] py-3.5 space-y-1 min-w-0 ${index > 0 ? "border-l border-line-soft" : ""}`}
+      >
+        <p className="text-xs text-muted">{item.label}</p>
+        <p className="flex items-center gap-2 font-semibold">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[item.state] ?? DOT.unknown}`} aria-hidden="true" />
+          <span className="truncate" title={item.value}>
+            {item.value}
+          </span>
+        </p>
+      </div>
+    ))}
+  </section>
+);

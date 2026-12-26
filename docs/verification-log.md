@@ -19,6 +19,12 @@
 - admin `npm run lint`/`build` ผ่าน, ทดสอบหน้า Categories ด้วย Playwright (mock API): ลูกศรส่ง
   `ordered_ids` ครบกลุ่มพี่น้อง, ปุ่มบนสุด/ล่างสุดถูกปิด, เลือกไอคอนจากตารางและวางเองได้
 
+## 2026-12-24 18:30 (+07) — สแกนสลิปแบบงานเบื้องหลัง บน production
+
+- migration `c4d8e2a6f1b3` รันบน prod ก่อน deploy (สร้างตาราง `scanjob` อย่างเดียว ตรวจด้วย `--sql` ก่อน)
+- deploy `37d19dc` (PR #12): `/api/health` ขึ้น commit ใหม่ 18:22, `GET /api/web/scan-jobs` ไม่มี cookie → 401
+- ผู้ใช้สแกนสลิปจริงบน production: อ่านผ่าน และได้ Web Push แจ้งเตือนว่าอ่านเสร็จ
+
 ## 2026-12-24 (+07) — สแกนสลิปแบบงานเบื้องหลัง (ปิดแอปได้ระหว่างอ่าน)
 
 - ตารางใหม่ `ScanJob` + migration `c4d8e2a6f1b3` — ทดสอบ upgrade/downgrade บน SQLite ที่มีตารางอื่นครบ:

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Camera, ChevronDown, ImageIcon, Loader2, ScanLine, Share2, Zap } from "lucide-react";
 import api from "../../../../common/lib/api";
 import { useWebTransaction } from "../store/web.transaction.store";
-import { isIncomeLine, parseQuickLines } from "../quickEntry";
+import { isIncomeLine, isIncomeName, parseQuickLines } from "../quickEntry";
 import { ScanReview } from "../components/ScanReview";
 import { InstallBanner } from "../../install/components/InstallBanner";
 import { BusyStatus } from "../components/BusyStatus";
@@ -183,6 +183,12 @@ export default function AddTransactionPage() {
   }, [hasFresh]);
 
   const guessCategory = (name) => history[name.trim().toLowerCase()];
+  // ฟอร์มละเอียด: เลือกหมวดรายรับ (เช่น "เงินเดือน") → เปลี่ยนเป็นรายรับ, เลือกออกจากหมวดนั้น → กลับเป็นรายจ่าย
+  const pickCategory = (name) => {
+    if (isIncomeName(name)) setType("income");
+    else if (isIncomeName(category)) setType("expense");
+    setCategory(name);
+  };
 
   // เปิดผลของงานที่อ่านเสร็จแล้ว: ไม่มีรายการ / อ่านไม่ได้ = แจ้งแล้วทิ้งงาน, มีรายการ = เปิดหน้าตรวจ
   const openScanJob = useCallback(
@@ -719,7 +725,7 @@ export default function AddTransactionPage() {
               onChange={(e) => {
                 setNote(e.target.value);
                 const guessed = !categoryPicked && guessCategory(e.target.value);
-                if (guessed && categories.some((c) => c.name === guessed)) setCategory(guessed);
+                if (guessed && categories.some((c) => c.name === guessed)) pickCategory(guessed);
               }}
               placeholder="เช่น ค่าข้าวมื้อเที่ยง"
               enterKeyHint="done"
@@ -745,7 +751,7 @@ export default function AddTransactionPage() {
                   type="button"
                   aria-pressed={category === cat.name}
                   onClick={() => {
-                    setCategory(cat.name);
+                    pickCategory(cat.name);
                     setCategoryPicked(true);
                   }}
                   className={chip(category === cat.name)}

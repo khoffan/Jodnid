@@ -10,6 +10,7 @@ const toAmount = (text) => parseFloat(text.replace(/,/g, ""));
 
 // ชื่อรายการที่เป็นรายรับแน่ๆ แม้ไม่ได้ขึ้นต้นด้วย "+" (LLM รู้จักแค่รายจ่าย จึงต้องจับในเครื่อง)
 const INCOME_WORDS = /เงินเดือน/;
+export const isIncomeName = (text) => INCOME_WORDS.test(text || "");
 // บรรทัดรายรับ = ขึ้นต้น "+" หรือมีคำรายรับ → แยกในเครื่องเสมอ ไม่ส่ง LLM
 export const isIncomeLine = (line) => line.startsWith("+") || INCOME_WORDS.test(line);
 

@@ -548,7 +548,7 @@ class Utilities:
                         Categories.user_id == user_id,  # หมวดหมู่ที่ User คนนี้ Custom เอง
                     ),
                 )
-            )
+            ).order_by(Categories.user_id.is_not(None), Categories.sort_order, Categories.id)
             return session.exec(statement).all()
         except Exception as e:
             get_logger().error(

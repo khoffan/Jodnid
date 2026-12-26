@@ -354,7 +354,11 @@ export default function AddTransactionPage() {
     const expenseText = lines.filter((l) => !isIncomeLine(l)).join("\n");
     const local = parseQuickLines(quickText);
     const withGuess = (i) => {
-      const guessed = guessCategory(i.note);
+      let guessed = guessCategory(i.note);
+      // รายรับไม่มี AI จัดหมวดให้ → ชื่อรายการมีชื่อหมวด (เช่น "เงินเดือน") ใช้หมวดนั้น แทน "อื่นๆ"
+      if (i.type === "income" && (!guessed || guessed === "อื่นๆ")) {
+        guessed = categories.find((c) => c.name !== "อื่นๆ" && i.note.includes(c.name))?.name || guessed;
+      }
       // รายจ่ายชื่อใหม่ → บันทึกเป็น "อื่นๆ" ไปก่อน แล้ว backend ให้ AI จัดหมวดเบื้องหลัง
       // (Typhoon ตอบช้า 6–28 วินาที ไม่ให้ผู้ใช้นั่งรอ) — รายรับ AI ไม่รู้จัก ไม่ส่ง
       return {

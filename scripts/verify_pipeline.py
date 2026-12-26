@@ -500,7 +500,6 @@ def _():
     from middleware.auth import ROLE_ADMIN, require_role
 
     class _Viewer:
-        uid = "uid-viewer"
         email = "viewer@example.com"
         role = "viewer"
 
@@ -529,7 +528,6 @@ def _():
 
     class _Admin:
         id = "admin-1"
-        uid = "uid-1"
         email = "admin@example.com"
         role = "admin"
 
@@ -605,7 +603,6 @@ def _():
 
     class _Admin:
         id = "admin-1"
-        uid = "uid-1"
         email = "admin@example.com"
         role = "admin"
 
@@ -960,7 +957,6 @@ def _():
 
 class _AuditAdmin:
     id = "admin-1"
-    uid = "uid-1"
     email = "admin@example.com"
     role = "admin"
 

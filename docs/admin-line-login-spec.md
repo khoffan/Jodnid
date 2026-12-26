@@ -179,6 +179,7 @@ branch `feat/admin-line-auth-web` · แก้เฉพาะ [web/admin-jodnid/
 > แบ่งเป็น 2 รอบ (2026-12-16): **3a ลบโค้ด** (ทำแล้ว — ย้อนได้ด้วย git revert, ไม่มี migration) และ
 > **3b** = migration ลบ `uid`/`phone` + ลบ `FIREBASE_ACCOUNT_KEY` บน Render + ลบ Firebase project
 > (ย้อนไม่ได้ — รอให้ 3a นิ่งก่อน)
+> 3b โค้ด: migration `f3a9c1e5b7d2` (2026-12-27) — `FIREBASE_ACCOUNT_KEY` บน Render และ Firebase project ลบเองที่ dashboard
 
 branch `chore/remove-firebase` · ทำหลังขั้น 2 ใช้งานจริงแล้วอย่างน้อย 1–2 วัน
 

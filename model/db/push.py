@@ -1,8 +1,10 @@
-"""subscription ของ Web Push (ต่อเบราว์เซอร์) — ส่งจริงอยู่ที่ helper/notify.py"""
+"""subscription ของ Web Push (ต่อเบราว์เซอร์) + ประวัติแจ้งเตือน — ส่งจริงอยู่ที่ helper/notify.py"""
 
-from sqlmodel import Session, select
+from datetime import datetime
 
-from model.models import PushSubscription
+from sqlmodel import Session, desc, select
+
+from model.models import Notification, PushSubscription
 
 
 class DBManagerPush:
@@ -42,3 +44,32 @@ class DBManagerPush:
         session.delete(sub)
         session.commit()
         return True
+
+    @staticmethod
+    def save_notification(session: Session, user_id: str, title: str, body: str, url: str) -> None:
+        session.add(Notification(user_id=user_id, title=title, body=body, url=url))
+        session.commit()
+
+    @staticmethod
+    def get_notifications(session: Session, user_id: str, limit: int = 50) -> list[Notification]:
+        return list(
+            session.exec(
+                select(Notification)
+                .where(Notification.user_id == user_id)
+                .order_by(desc(Notification.created_at), desc(Notification.id))
+                .limit(limit)
+            ).all()
+        )
+
+    @staticmethod
+    def mark_notifications_read(session: Session, user_id: str) -> None:
+        rows = session.exec(
+            select(Notification).where(
+                Notification.user_id == user_id, Notification.read_at == None  # noqa: E711
+            )
+        ).all()
+        now = datetime.now()
+        for row in rows:
+            row.read_at = now
+            session.add(row)
+        session.commit()

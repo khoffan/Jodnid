@@ -14,6 +14,7 @@ from model.models import (
     Categories,
     CategoryMapping,
     LoginHandoff,
+    Notification,
     PushSubscription,
     RecurringTransaction,
     ScanJob,
@@ -393,6 +394,7 @@ class DBManagerUsers:
             counts["push_subscriptions"] = wipe(
                 PushSubscription, PushSubscription.user_id == line_user_id
             )
+            counts["notifications"] = wipe(Notification, Notification.user_id == line_user_id)
             wipe(WebSession, WebSession.user_id == line_user_id)
             wipe(LoginHandoff, LoginHandoff.user_id == line_user_id)
             # log มีข้อความที่ OCR อ่านได้จากใบเสร็จ → เป็นข้อมูลของผู้ใช้ ลบด้วย

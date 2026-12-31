@@ -78,7 +78,9 @@ def notify_user(
     body: str,
     url: str = "/add?webapp=true",
 ) -> bool:
-    """แจ้งเตือนผู้ใช้ 1 คน คืน True ถ้าถึงอย่างน้อย 1 เครื่อง (ไม่ได้ตั้ง VAPID / ไม่เปิดแจ้งเตือน = False)"""
+    """แจ้งเตือนผู้ใช้ 1 คน คืน True ถ้าถึงอย่างน้อย 1 เครื่อง (ไม่ได้ตั้ง VAPID / ไม่เปิดแจ้งเตือน = False)
+    เก็บลงประวัติ (กระดิ่งในแอป) ทุกครั้ง ไม่ว่าจะส่ง push ถึงหรือไม่"""
+    DBManagerPush.save_notification(db, user_id, title, body, url)
     if not settings.VAPID_PRIVATE_KEY:
         return False
     delivered = False

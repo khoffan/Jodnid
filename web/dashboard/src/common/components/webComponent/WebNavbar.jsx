@@ -11,6 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { PushToggle } from "../../../features/webapp/push/components/PushToggle";
+import { NotificationBell } from "../../../features/webapp/notifications/components/NotificationBell";
 
 // เมนูข้างของจอคอม — มือถือใช้ MobileTabBar แถบล่างแทน (หน้าที่ใช้ไม่บ่อยอยู่ในหน้า "เพิ่มเติม")
 const ITEMS = [
@@ -40,6 +41,7 @@ export default function WebNavbar({ navigate, logout }) {
           <img src="/logo-mark.png" alt="JodNid" className="w-8 h-8 rounded-lg" />
           <span className="font-bold text-lg tracking-tight">JodNid</span>
         </button>
+        <NotificationBell navigate={navigate} />
       </div>
 
       <nav aria-label="เมนูหลัก" className="hidden md:flex flex-col gap-1 flex-1">

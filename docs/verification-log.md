@@ -12,6 +12,18 @@
 
 ---
 
+## 2027-01-01 (+07) — กระดิ่งแจ้งเตือน (ตาราง Notification)
+
+- `verify_pipeline.py` ผ่าน 57/57 (เพิ่มแถว `Notification` ในหัวข้อลบบัญชี)
+- ตรวจบน SQLite ในเครื่อง: `notify_user` เก็บประวัติแม้ไม่ได้ตั้ง VAPID, เรียงใหม่สุดก่อน,
+  `mark_notifications_read` ไม่แตะของผู้ใช้อื่น
+- dashboard `npm run build` + eslint ผ่าน
+- DB local: `alembic upgrade head` → `a4d8e2b6c9f1` ผ่าน, `alembic check` เหลือแค่ drift nullable 3 จุดเดิม
+- ทดสอบหน้าเว็บจริงด้วย Playwright (ผู้ใช้ทดสอบ + 3 แจ้งเตือนผ่าน `notify_user`): มือถือ 390px และจอคอม 1280px
+  กระดิ่งขึ้น "ยังไม่ได้อ่าน 3 รายการ", เปิดแล้วเรียงใหม่สุดก่อน, กดรายการงบ → ไป `/overview`
+  และ API คืน `unread: 0`, console ไม่มี error — ลบผู้ใช้ทดสอบด้วย `delete_user_account` แล้ว
+- prod ยังไม่ได้รัน migration `a4d8e2b6c9f1`
+
 ## 2026-12-27 (+07) — ขั้น 3b: ลบ `administrator.uid` / `phone` (ของเดิมสมัย Firebase)
 
 - migration `f3a9c1e5b7d2` บน DB local: upgrade → downgrade → upgrade ผ่าน, `compare_metadata` เหลือแค่ 3 จุด

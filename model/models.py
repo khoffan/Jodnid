@@ -55,6 +55,17 @@ class PushSubscription(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+# --- ประวัติแจ้งเตือน: เก็บทุกครั้งที่ notify_user ถูกเรียก (ผู้ใช้ที่ไม่ได้เปิด push ก็เห็นในแอป) ---
+class Notification(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: str = Field(foreign_key="users.line_user_id", index=True)
+    title: str
+    body: str
+    url: str
+    read_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(default_factory=datetime.now)
+
+
 # --- รายการประจำ (ค่าเช่า ค่ามือถือ) cron จดให้เดือนละครั้งในวันที่กำหนด ---
 class RecurringTransaction(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

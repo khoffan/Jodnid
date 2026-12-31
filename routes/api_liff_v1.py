@@ -654,6 +654,27 @@ class LiffApi:
                 raise HTTPException(status_code=404, detail="ไม่พบเครื่องที่เปิดแจ้งเตือนไว้")
             return {"success": True, "sent": sent}
 
+        # กระดิ่งในแอป: ประวัติแจ้งเตือนล่าสุด + จำนวนที่ยังไม่อ่าน
+        @router.get("/web/notifications")
+        def list_notifications(
+            user: dict = Depends(get_current_user), db: Session = Depends(get_session)
+        ):
+            user_id = ensure_same_user(user)
+            rows = DBManagerPush.get_notifications(db, user_id)
+            return {
+                "success": True,
+                "data": rows,
+                "unread": sum(1 for r in rows if r.read_at is None),
+            }
+
+        # เปิดดูรายการแล้ว = อ่านทั้งหมด
+        @router.post("/web/notifications/read")
+        def read_notifications(
+            user: dict = Depends(get_current_user), db: Session = Depends(get_session)
+        ):
+            DBManagerPush.mark_notifications_read(db, ensure_same_user(user))
+            return {"success": True}
+
         @router.get("/web/stats/monthly")
         def get_monthly_trend(
             months: int = Query(default=6, ge=2, le=12),

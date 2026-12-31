@@ -1988,6 +1988,7 @@ def _():
                 )
             )
             s.add(m.PushSubscription(user_id=uid, endpoint=f"e{uid}", p256dh="p", auth="a"))
+            s.add(m.Notification(user_id=uid, title="t", body="b", url="/"))
             # งานสแกนอ้าง attachment — ถ้าลบ Attachments ก่อนจะชน foreign key
             s.add(m.ScanJob(user_id=uid, status="done", attachment_id=att.id, result={"items": []}))
             s.add(m.SystemLog(level="INFO", module="ocr_pipeline", message="m", user_id=uid))
